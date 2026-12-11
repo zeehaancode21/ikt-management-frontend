@@ -216,14 +216,14 @@ export default function WeekendAttendanceDashboard() {
   const totalRecordsShown = records.length;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
+    <div className="mx-auto w-full min-w-0 max-w-7xl px-0 py-3 sm:px-6 sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
       <PageHeader
         title="Weekend Attendance Dashboard"
         description="Monitor weekend check-ins, check-outs, and working hours across the team."
       />
 
       {/* ── Stat cards ─────────────────────────────────────── */}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 lg:grid-cols-4">
         <StatCard icon={Users} label="Employees attended" value={stats ? stats.totalEmployees.toString() : "—"} />
         <StatCard icon={CalendarDays} label="Total check-ins" value={stats ? stats.totalRecords.toString() : "—"} />
         <StatCard icon={Timer} label="Total hours logged" value={stats ? `${stats.totalHours.toFixed(2)} hrs` : "—"} />
@@ -242,8 +242,8 @@ export default function WeekendAttendanceDashboard() {
             <CardTitle className="text-base tracking-tight">Filters</CardTitle>
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="wa-month">Month</Label>
               <Input
@@ -315,11 +315,11 @@ export default function WeekendAttendanceDashboard() {
 
       {/* ── Records table ──────────────────────────────────── */}
       <Card className="rounded-xl border-border/80 shadow-sm transition-shadow duration-300 hover:shadow-md">
-        <CardHeader>
+        <CardHeader className="p-4 sm:p-6">
           <CardTitle className="text-lg tracking-tight">Attendance Records</CardTitle>
           <CardDescription>Weekend check-ins and check-outs matching the filters above.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
           {loading ? (
             <div className="space-y-2">
               {[0, 1, 2, 3].map((i) => (
@@ -342,39 +342,76 @@ export default function WeekendAttendanceDashboard() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Check In</TableHead>
-                    <TableHead>Check Out</TableHead>
-                    <TableHead>Hours</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {records.map((r) => (
-                    <TableRow key={r.id} className="transition-colors duration-150 hover:bg-muted/50">
-                      <TableCell className="font-medium">{r.employeeName}</TableCell>
-                      <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
-                      <TableCell className="tabular-nums">{fmtTime(r.checkInTime)}</TableCell>
-                      <TableCell className="tabular-nums">{fmtTime(r.checkOutTime)}</TableCell>
-                      <TableCell className="tabular-nums">{fmtHours(r.totalHours)}</TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={r.status === "CHECKED_OUT" ? "default" : "outline"}
-                          className="transition-colors"
-                        >
-                          {r.status === "CHECKED_OUT" ? "Completed" : "In Progress"}
-                        </Badge>
-                      </TableCell>
+            <>
+              {/* Phones: one compact card per record (a 6-column table can't fit) */}
+              <ul className="space-y-2.5 md:hidden">
+                {records.map((r) => (
+                  <li key={r.id} className="rounded-xl border bg-card p-3 shadow-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold leading-snug">{r.employeeName}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{fmtDate(r.date)}</p>
+                      </div>
+                      <Badge
+                        variant={r.status === "CHECKED_OUT" ? "default" : "outline"}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {r.status === "CHECKED_OUT" ? "Completed" : "In Progress"}
+                      </Badge>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2 text-center">
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">In</dt>
+                        <dd className="mt-0.5 whitespace-nowrap text-xs font-medium tabular-nums">{fmtTime(r.checkInTime)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Out</dt>
+                        <dd className="mt-0.5 whitespace-nowrap text-xs font-medium tabular-nums">{fmtTime(r.checkOutTime)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Hours</dt>
+                        <dd className="mt-0.5 whitespace-nowrap text-xs font-medium tabular-nums">{fmtHours(r.totalHours)}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Tablet / desktop: the full table */}
+              <div className="hidden overflow-hidden rounded-md border md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Employee</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Check In</TableHead>
+                      <TableHead>Check Out</TableHead>
+                      <TableHead>Hours</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                  </TableHeader>
+                  <TableBody>
+                    {records.map((r) => (
+                      <TableRow key={r.id} className="transition-colors duration-150 hover:bg-muted/50">
+                        <TableCell className="font-medium">{r.employeeName}</TableCell>
+                        <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums">{fmtTime(r.checkInTime)}</TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums">{fmtTime(r.checkOutTime)}</TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums">{fmtHours(r.totalHours)}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={r.status === "CHECKED_OUT" ? "default" : "outline"}
+                            className="whitespace-nowrap transition-colors"
+                          >
+                            {r.status === "CHECKED_OUT" ? "Completed" : "In Progress"}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -397,13 +434,13 @@ function StatCard({
 }) {
   return (
     <Card className="rounded-xl border-border/80 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <CardContent className="flex items-start gap-3 p-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-transform duration-200">
+      <CardContent className="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 sm:h-10 sm:w-10 text-primary transition-transform duration-200">
           <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs leading-snug text-muted-foreground">{label}</p>
-          <p className="mt-1 text-lg font-semibold leading-tight tabular-nums text-foreground">{value}</p>
+          <p className="mt-1 break-words text-base font-semibold leading-tight tabular-nums text-foreground sm:text-lg">{value}</p>
         </div>
       </CardContent>
     </Card>

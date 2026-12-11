@@ -990,12 +990,16 @@ export default function OwnerMail() {
                 role="tab"
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-sm ${
                   tab === key ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {icon} {label}
-                {key === "history" && hist ? <span className="text-xs text-muted-foreground">({hist.totalItems})</span> : null}
+                {key === "history" && hist ? (
+                  <span className="rounded-full bg-muted-foreground/15 px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-muted-foreground sm:text-xs">
+                    {hist.totalItems}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1116,7 +1120,7 @@ export default function OwnerMail() {
             <div className="space-y-3 rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
               {/* Toolbar */}
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm">
                   <Checkbox
                     checked={allOnPageSelected}
                     onCheckedChange={(v) => {
@@ -1134,16 +1138,17 @@ export default function OwnerMail() {
                   type="button"
                   size="sm"
                   variant="destructive"
+                  className="whitespace-nowrap"
                   disabled={selected.size === 0 || deleting}
                   onClick={() => setConfirm({ kind: "delete", ids: Array.from(selected) })}
                 >
                   <Trash2 className="mr-1.5 h-4 w-4" /> Delete selected ({selected.size})
                 </Button>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
                   <select
                     value={purgeDays}
                     onChange={(e) => setPurgeDays(Number(e.target.value))}
-                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm sm:flex-none"
                     aria-label="Older than"
                   >
                     <option value={7}>older than 7 days</option>
@@ -1182,25 +1187,29 @@ export default function OwnerMail() {
                   const d = details[item.id];
                   return (
                     <div key={item.id} className="border-b last:border-b-0">
-                      <div className="om-row flex items-center gap-3 px-3 py-2">
-                        <Checkbox checked={selected.has(item.id)} onCheckedChange={() => toggleSelect(item.id)} aria-label="Select email" />
+                      <div className="om-row flex items-center gap-2 px-2.5 py-2 sm:gap-3 sm:px-3">
+                        <Checkbox className="shrink-0" checked={selected.has(item.id)} onCheckedChange={() => toggleSelect(item.id)} aria-label="Select email" />
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void toggleExpand(item.id)}>
-                          <span className="block truncate text-sm font-medium">{item.subject}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {fmtDate(item.createdAt)} · {audienceLabel(item.audience)} · {item.sent}/{item.total} delivered
-                            {item.failed > 0 ? <span className="text-destructive"> · {item.failed} failed</span> : null}
+                          <span className="block truncate text-sm font-medium">{item.subject || "(no subject)"}</span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            <span className="whitespace-nowrap">{fmtDate(item.createdAt)}</span>
+                            <span className="hidden sm:inline" aria-hidden="true">·</span>
+                            <span className="whitespace-nowrap">{audienceLabel(item.audience)}</span>
+                            <span className="hidden sm:inline" aria-hidden="true">·</span>
+                            <span className="whitespace-nowrap">{item.sent}/{item.total} delivered</span>
+                            {item.failed > 0 ? <span className="whitespace-nowrap text-destructive">{item.failed} failed</span> : null}
                           </span>
                         </button>
-                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={() => void toggleExpand(item.id)} aria-label={isOpen ? "Collapse" : "Expand"}>
+                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => void toggleExpand(item.id)} aria-label={isOpen ? "Collapse" : "Expand"}>
                           {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                         </Button>
-                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => setConfirm({ kind: "delete", ids: [item.id] })} aria-label="Delete">
+                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-destructive" onClick={() => setConfirm({ kind: "delete", ids: [item.id] })} aria-label="Delete">
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
 
                       {isOpen && (
-                        <div className="space-y-3 bg-muted/30 px-4 py-3 text-sm">
+                        <div className="space-y-3 bg-muted/30 px-3 py-3 text-sm sm:px-4">
                           {detailLoading === item.id && !d && (
                             <div className="flex items-center gap-2 text-muted-foreground">
                               <Loader2 className="h-4 w-4 animate-spin" /> Loading…
@@ -1243,7 +1252,7 @@ export default function OwnerMail() {
 
               {/* Pagination */}
               {hist && hist.totalPages > 1 && (
-                <div className="flex items-center justify-between text-sm">
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
                   <Button type="button" size="sm" variant="outline" disabled={histPage === 0 || histLoading} onClick={() => setHistPage((p) => Math.max(0, p - 1))}>
                     Previous
                   </Button>
