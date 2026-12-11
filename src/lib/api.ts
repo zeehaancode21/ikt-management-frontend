@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { API_BASE_URL } from "@/lib/config";
+import { markSaved } from "@/lib/unsavedChanges";
 
 // Single source of truth lives in AuthContext (includes "LEAD").
 export type { Role } from "@/context/AuthContext";
@@ -62,7 +63,13 @@ const isLikelyColdStart = (error: AxiosError): boolean => {
 
 // ─── Response interceptor ───────────────────────────────────────────────────
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // A successful save (anything that isn't a plain read) means whatever is on
+    // screen is no longer "unsaved" — see lib/unsavedChanges.ts.
+    const m = (response.config?.method ?? "get").toLowerCase();
+    if (m !== "get" && m !== "head" && m !== "options") markSaved();
+    return response;
+  },
   async (error: AxiosError) => {
     const config = error.config as RetryableConfig | undefined;
 

@@ -4,6 +4,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { AppLayout } from "@/components/AppLayout";
 import { Toaster } from "@/components/ui/toaster";
 import { ConfirmHost } from "@/components/ConfirmHost";
+import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { FullSpinner } from "@/components/Spinner";
 import { useEffect, lazy, Suspense } from "react";
 import { SectionTabs, type SectionTab } from "@/components/SectionTabs";
@@ -149,6 +150,7 @@ function App() {
         <WebSocketProvider>
           <NotificationsProvider>
           <BrowserRouter>
+            <UnsavedChangesGuard />
             <div className="app-wrapper">
               <Routes>
                 <Route path="/login" element={<Login />} />

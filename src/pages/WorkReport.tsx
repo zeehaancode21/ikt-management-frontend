@@ -22,6 +22,7 @@ import { Link } from "react-router-dom";
 import api, { getErrorMessage } from "@/lib/api";
 import { groupByYear } from "@/lib/yearGrouping";
 import { useAuth } from "@/context/AuthContext";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { PageHeader } from "@/components/PageHeader";
 import { FullSpinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
@@ -153,6 +154,78 @@ interface Report {
   project: string;
   createdAt?: string;
 }
+
+/* ─── Leave days (shown on the employee's Work Report page) ─── */
+
+// One leave the employee applied for, as returned by GET /reports/my/leave-days.
+interface LeaveRangeDto {
+  fromDate: string;
+  toDate: string;
+  leaveType?: string | null;
+  dateType?: string | null;
+  halfSession?: string | null;
+  hours?: number | null;
+  days?: number | null;
+  status?: string | null;
+}
+
+// What we remember about a single calendar day that is covered by a leave.
+interface LeaveDayInfo {
+  // The leave this day belongs to — lets a multi-day leave be shown as ONE range row.
+  rangeId: string;
+  rangeFrom: string;
+  rangeTo: string;
+  days?: number | null;
+  status: string;
+  leaveType?: string | null;
+  dateType?: string | null;
+  halfSession?: string | null;
+  hours?: number | null;
+}
+
+// When several leaves cover the same day, show the "strongest" one.
+const LEAVE_STATUS_RANK: Record<string, number> = {
+  APPROVED: 3,
+  REAPPROVAL_PENDING: 2,
+  PENDING: 1,
+  REJECTED: 0,
+};
+
+const leaveStatusLabel = (status?: string | null) => {
+  switch (status) {
+    case "APPROVED": return "Approved";
+    case "REJECTED": return "Rejected";
+    case "REAPPROVAL_PENDING": return "Change pending";
+    case "PENDING": return "Pending approval";
+    default: return "Applied";
+  }
+};
+
+const leaveStatusCls = (status?: string | null) => {
+  switch (status) {
+    case "APPROVED":
+      return "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
+    case "REJECTED":
+      return "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800";
+    default:
+      return "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800";
+  }
+};
+
+// "Casual · Full day", "Sick · Half day (First half)", "Earned · Short leave (1.5h)"
+const leaveDescription = (l: LeaveDayInfo) => {
+  const type = l.leaveType ? l.leaveType.charAt(0) + l.leaveType.slice(1).toLowerCase() : "Leave";
+  let part = "Full day";
+  if (l.dateType === "HALF_DAY") {
+    const session = l.halfSession
+      ? ` (${l.halfSession.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())})`
+      : "";
+    part = `Half day${session}`;
+  } else if (l.dateType === "SHORT_LEAVE") {
+    part = `Short leave${l.hours ? ` (${l.hours}h)` : ""}`;
+  }
+  return `${type} · ${part}`;
+};
 
 /**
  * Normalizes a raw report record coming from the API into the shape the UI
@@ -1866,6 +1939,9 @@ const EmployeeView = () => {
   const [loadingReports, setLoadingReports] = useState(true);
   const [reportsError, setReportsError] = useState<string | null>(null);
 
+  // dateKey (yyyy-MM-dd) -> leave the employee applied for on that day (any status).
+  const [leaveByDate, setLeaveByDate] = useState<Record<string, LeaveDayInfo>>({});
+
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailDate, setDetailDate] = useState("");
   const [deletingEntryId, setDeletingEntryId] = useState<string | number | null>(null);
@@ -1906,6 +1982,10 @@ const EmployeeView = () => {
 
   const hasDate = Boolean(date);
 
+  // New report with data entered (incl. custom dropdowns the automatic field
+  // tracking can't see) → ask before the employee switches to another page.
+  useUnsavedChangesGuard(hasDate && !isEditMode && hasAnyData && submitState === "idle");
+
   const reportsByDate = reports.reduce<Record<string, Report[]>>((acc, r) => {
     if (!r.date) return acc;
     const k = toDateKey(r.date);
@@ -1915,14 +1995,36 @@ const EmployeeView = () => {
   }, {});
   const groupedDates = Object.keys(reportsByDate).sort((a, b) => a.localeCompare(b));
 
+  // Report days + leave days, so applied leave shows up in the list too.
+  // A multi-day leave is shown as ONE row (anchored on its latest day that has
+  // no work report) instead of one row per day.
+  const leaveAnchorByRange: Record<string, string> = {};
+  Object.keys(leaveByDate)
+    .sort((a, b) => a.localeCompare(b))
+    .forEach((dk) => {
+      if (reportsByDate[dk]) return;
+      leaveAnchorByRange[leaveByDate[dk].rangeId] = dk;
+    });
+  const isLeaveRowDate = (dk: string) => {
+    const l = leaveByDate[dk];
+    return Boolean(l) && !reportsByDate[dk] && leaveAnchorByRange[l.rangeId] === dk;
+  };
+  const insideLeaveRange = (dk: string) =>
+    Object.values(leaveByDate).some((l) => l.rangeFrom < dk && dk < l.rangeTo);
+
+  const listDates = [...new Set([...groupedDates, ...Object.keys(leaveByDate).filter(isLeaveRowDate)])].sort((a, b) => a.localeCompare(b));
+
   const reportDateSegments: DateSegment[] =
-    groupedDates.length === 0
+    listDates.length === 0
       ? []
       : buildDescendingDateSegments(
-          groupedDates[0],
-          groupedDates[groupedDates.length - 1],
-          (dk) => Boolean(reportsByDate[dk])
+          listDates[0],
+          listDates[listDates.length - 1],
+          (dk) => Boolean(reportsByDate[dk]) || isLeaveRowDate(dk)
         );
+
+  const leaveForDraft = draftDate ? leaveByDate[draftDate] : undefined;
+  const leaveBlockedForDraft = Boolean(leaveForDraft);
 
   const weekendBlockedForDraft = Boolean(draftDate) && isWeekend(draftDate) && !reports.some((r) => toDateKey(r.date) === draftDate);
   const existingReportForDraft = draftDate
@@ -2054,6 +2156,45 @@ const EmployeeView = () => {
 
   useEffect(() => { loadReports(); }, [loadReports]);
 
+  /* Fetch the days the employee has applied for leave (any status) */
+  const loadLeaveDays = useCallback(async () => {
+    try {
+      const { data } = await api.get<LeaveRangeDto[]>("/reports/my/leave-days");
+      const map: Record<string, LeaveDayInfo> = {};
+      const todayKey = format(new Date(), "yyyy-MM-dd");
+      (Array.isArray(data) ? data : []).forEach((l, idx) => {
+        if (!l.fromDate) return;
+        const from = String(l.fromDate).slice(0, 10);
+        const toRaw = String(l.toDate || l.fromDate).slice(0, 10);
+        const to = toRaw > todayKey ? todayKey : toRaw; // the page never shows future days
+        getDatesInRange(from, to).forEach((dk) => {
+          if (isWeekend(dk)) return; // weekends are never working days
+          const prev = map[dk];
+          const nextRank = LEAVE_STATUS_RANK[l.status ?? ""] ?? 0;
+          if (!prev || nextRank > (LEAVE_STATUS_RANK[prev.status] ?? 0)) {
+            map[dk] = {
+              rangeId: String(idx),
+              rangeFrom: from,
+              rangeTo: toRaw,
+              days: l.days,
+              status: l.status ?? "PENDING",
+              leaveType: l.leaveType,
+              dateType: l.dateType,
+              halfSession: l.halfSession,
+              hours: l.hours,
+            };
+          }
+        });
+      });
+      setLeaveByDate(map);
+    } catch (err) {
+      // Non-fatal: the server still refuses a report on a leave day.
+      logger.error("Failed to load leave days:", err);
+    }
+  }, []);
+
+  useEffect(() => { loadLeaveDays(); }, [loadLeaveDays]);
+
   const handleDeleteEntry = (id: string | number) => {
     if (deletingEntryId) return;
     setPendingDeleteEntryId(id);
@@ -2117,6 +2258,16 @@ const EmployeeView = () => {
 
   const commitDate = (newDate: string) => {
     if (!newDate) return;
+
+    // No work report on a day the employee applied for leave (any status).
+    if (leaveByDate[newDate]) {
+      toast({
+        title: "You're on leave that day",
+        description: `You applied for leave on ${fmt(newDate)}, so a work report can't be added for it.`,
+        variant: "destructive",
+      });
+      return;
+    }
 
     const existingReports = reports.filter((r) => toDateKey(r.date) === newDate);
 
@@ -2277,6 +2428,16 @@ const EmployeeView = () => {
       return;
     }
 
+    if (leaveByDate[date]) {
+      triggerShake();
+      toast({
+        title: "You're on leave that day",
+        description: `You applied for leave on ${fmt(date)}, so a work report can't be added for it.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
     const incompleteEntry = entries.find((e) => {
       if (e.workTypes.length === 0) return true;
       if (isClientProjectOptional(e.workTypes)) {
@@ -2425,7 +2586,30 @@ const EmployeeView = () => {
               max={today}
             />
 
-            {draftDate && weekendBlockedForDraft && (
+            {draftDate && leaveForDraft && (
+              <div
+                role="alert"
+                key={`leave-${draftDate}`}
+                className="relative mt-3 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-700 animate-fade-in-up max-w-[min(20rem,calc(100vw-4rem))] dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-300"
+              >
+                <Calendar className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                <span>
+                  {leaveForDraft.rangeFrom !== leaveForDraft.rangeTo ? (
+                    <>
+                      You applied for leave from <span className="font-semibold">{fmtLong(leaveForDraft.rangeFrom)}</span> to{" "}
+                      <span className="font-semibold">{fmtLong(leaveForDraft.rangeTo)}</span>
+                    </>
+                  ) : (
+                    <>
+                      You applied for leave on <span className="font-semibold">{fmtLong(draftDate)}</span>
+                    </>
+                  )}{" "}
+                  ({leaveDescription(leaveForDraft)} · {leaveStatusLabel(leaveForDraft.status)}). A work report can't be added for a leave day.
+                </span>
+              </div>
+            )}
+
+            {draftDate && !leaveBlockedForDraft && weekendBlockedForDraft && (
               <div
                 role="alert"
                 key={`weekend-${draftDate}`}
@@ -2442,7 +2626,7 @@ const EmployeeView = () => {
               </div>
             )}
 
-            {draftDate && !weekendBlockedForDraft && (
+            {draftDate && !leaveBlockedForDraft && !weekendBlockedForDraft && (
               <div
                 role="status"
                 key={draftDate}
@@ -2467,7 +2651,7 @@ const EmployeeView = () => {
 
             <Button
               onClick={() => commitDate(draftDate)}
-              disabled={!draftDate || weekendBlockedForDraft}
+              disabled={!draftDate || weekendBlockedForDraft || leaveBlockedForDraft}
               className="wr-continue relative mt-5 h-10 w-full sm:w-auto gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-sm font-semibold shadow-sm btn-hover-scale disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 px-5"
             >
               Continue
@@ -3075,7 +3259,7 @@ const EmployeeView = () => {
             <div className="flex justify-center py-8">
               <FullSpinner />
             </div>
-          ) : reportsError && groupedDates.length === 0 ? (
+          ) : reportsError && listDates.length === 0 ? (
             <div role="alert" className="rounded-xl border border-red-100 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-600 dark:text-red-400 animate-fade-in-up">
               <div className="flex items-center gap-2 mb-1">
                 <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -3085,7 +3269,7 @@ const EmployeeView = () => {
                 Try again
               </button>
             </div>
-          ) : groupedDates.length === 0 ? (
+          ) : listDates.length === 0 ? (
             <div className="text-center py-10 animate-fade-in-up">
               <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3">
                 <FileText className="h-5 w-5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
@@ -3109,7 +3293,12 @@ const EmployeeView = () => {
                 </TableHeader>
                 <TableBody>
                   {reportDateSegments.map((item, index) => {
+                    const prevItem = reportDateSegments[index - 1];
+                    const prevSuppressed =
+                      prevItem?.type === "weekend-empty" && prevItem.dateKeys.every(insideLeaveRange);
+
                     if (item.type === "divider") {
+                      if (prevSuppressed) return null;
                       return (
                         <TableRow key={`divider-${index}`} className="weekend-divider-row">
                           <TableCell colSpan={5} className="py-0">
@@ -3120,6 +3309,8 @@ const EmployeeView = () => {
                     }
 
                     if (item.type === "weekend-empty") {
+                      // A weekend that falls inside a leave range is part of that range row.
+                      if (item.dateKeys.every(insideLeaveRange)) return null;
                       const [first, second] = item.dateKeys;
                       const label = second
                         ? `Weekend · ${fmt(second)} – ${fmt(first)} · no entries`
@@ -3146,6 +3337,71 @@ const EmployeeView = () => {
                     const uniqueTypes = [...new Set(dayReports.map((r) => r.workType))];
                     const isCurrentlyEditing = isEditMode && date === dk;
                     const weekend = isWeekend(dk);
+                    const leave = leaveByDate[dk];
+
+                    // Leave with no work report: ONE row per leave. A multi-day leave
+                    // is shown as a range ("Dec 12, 2026 – Dec 15, 2026 · 4 days").
+                    if (leave && isLeaveRowDate(dk)) {
+                      const multi = leave.rangeFrom !== leave.rangeTo;
+                      const tile = dayTileFor(dk);
+                      const dayCount =
+                        leave.days && leave.days > 0
+                          ? leave.days
+                          : getDatesInRange(leave.rangeFrom, leave.rangeTo).filter((d) => !isWeekend(d)).length;
+                      return (
+                        <TableRow
+                          key={`leave-${leave.rangeId}`}
+                          className="entry-row table-row-animate bg-sky-50/60 dark:bg-sky-950/20"
+                          style={{ animationDelay: `${index * 0.04}s` }}
+                        >
+                          <TableCell className="text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {multi ? (
+                              <div className="flex flex-col gap-1">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {fmt(leave.rangeFrom)}
+                                  <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">→</span>
+                                  {fmt(leave.rangeTo)}
+                                </span>
+                                <span className="inline-flex w-fit items-center rounded-md border border-sky-200 bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300">
+                                  {dayCount} {dayCount === 1 ? "day" : "days"}
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                {tile && (
+                                  <span
+                                    title={tile.full}
+                                    aria-label={tile.full}
+                                    className={`mr-2 inline-flex h-5 min-w-[2.25rem] items-center justify-center rounded-md border px-1.5 text-[10px] font-bold uppercase tracking-wide ${tile.cls}`}
+                                  >
+                                    {tile.short}
+                                  </span>
+                                )}
+                                {fmt(dk)}
+                              </>
+                            )}
+                          </TableCell>
+                          <TableCell colSpan={4}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
+                                <Calendar className="h-3 w-3" aria-hidden="true" />
+                                {multi ? "On leave (range)" : "On leave"}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {leaveDescription(leave)}
+                              </span>
+                              <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${leaveStatusCls(leave.status)}`}>
+                                {leaveStatusLabel(leave.status)}
+                              </span>
+                              <span className="text-[11px] italic text-slate-400 dark:text-slate-500">
+                                {multi ? "No work reports for these days" : "No work report for this day"}
+                              </span>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }
+
                     return (
                       <TableRow
                         key={dk}
@@ -3170,6 +3426,15 @@ const EmployeeView = () => {
                             <span className="weekend-badge">
                               <span className="weekend-dot" />
                               {weekendLabel(dk)}
+                            </span>
+                          )}
+                          {leave && (
+                            <span
+                              title={`${leaveDescription(leave)} · ${leaveStatusLabel(leave.status)}`}
+                              className="ml-2 inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                            >
+                              <Calendar className="h-3 w-3" aria-hidden="true" />
+                              On leave · {leaveStatusLabel(leave.status)}
                             </span>
                           )}
                         </TableCell>
@@ -3218,6 +3483,8 @@ const EmployeeView = () => {
                                   : "text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900 hover:bg-amber-50 dark:hover:bg-amber-950/30 hover:border-amber-300 dark:hover:border-amber-700"
                                 }`}
                               onClick={() => handleDateChange(dk)}
+                              disabled={Boolean(leave)}
+                              title={leave ? "You applied for leave on this day" : undefined}
                               aria-label={`Edit entries for ${fmt(dk)}`}
                             >
                               <Pencil className="h-3 w-3" aria-hidden="true" />
