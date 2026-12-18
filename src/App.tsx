@@ -48,6 +48,7 @@ import RequireProjectsAccess from "@/components/RequireProjectsAccess";
 import { logger } from "@/lib/logger";
 const SharedView = lazy(() => import("./pages/Sharedview"));
 const RfiSharedView = lazy(() => import("./pages/RfiSharedView"));
+const ClientLink = lazy(() => import("./pages/ClientLink"));
 
 // One sidebar entry, several pages: each list below becomes a tab bar shown
 // above its pages. The page URLs (/leave, /permission, /reports,
@@ -159,6 +160,8 @@ function App() {
                 <Route path="/share/:token" element={<Lazy><SharedView /></Lazy>} />
                 {/* Public read-only LIVE RFI status for clients — also no login, also OUTSIDE RequireAuth */}
                 <Route path="/share/rfi/:token" element={<Lazy><RfiSharedView /></Lazy>} />
+                {/* Short client link: /client?link=TOKEN (or ?rfi=TOKEN). Same pages as /share, also no login, OUTSIDE RequireAuth */}
+                <Route path="/client" element={<Lazy><ClientLink /></Lazy>} />
 
                 <Route
                   element={

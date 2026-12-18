@@ -4,6 +4,11 @@
 // Lets an owner/lead create, copy and revoke read-only public links for a
 // client (all its projects) or for a single project.
 //
+// ONE link, two views: the client portal link (…/client=TOKEN) opens the Project Overview AND, under a separate
+// "RFIs" tab, the live RFIs of the same project(s). Nothing extra is created or sent - the backend reads the
+// RFIs from the same token, and revoking the link stops both. The official link (…/share/TOKEN) is unchanged
+// and shows project status only. Stand-alone RFI links are still made from the RFI page (RfiShareDialog).
+//
 // It is rendered inside Dashboard, so it reuses Dashboard's global modal /
 // button / form classes (.modal-overlay, .modal-box, .btn, .form-select, …)
 // and its CSS variables. Only the few share-specific bits are styled here (sl-*).
@@ -11,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy, ExternalLink, Lock, Share2, Trash2, X } from "lucide-react";
 import {
+  buildPortalShareUrl,
   buildShareUrl,
   copyToClipboard,
   createShareLink,
@@ -46,6 +52,8 @@ const dialogStyles = `
   .sl-url { flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-dark); background: var(--surface); color: var(--text); text-overflow: ellipsis; }
   .sl-url:focus { outline: none; border-color: var(--indigo); box-shadow: 0 0 0 3px var(--indigo-dim); }
   .sl-icon-link { text-decoration: none; }
+  .sl-label { font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); font-weight: 600; margin: 0 0 5px; }
+  .sl-url-line + .sl-label { margin-top: 12px; }
   .sl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .sl-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.7rem; font-weight: 500; padding: 2px 9px; border-radius: 20px; background: var(--surface); border: 1px solid var(--border); color: var(--text-soft); white-space: nowrap; }
   .sl-chip.warn { background: var(--amber-dim); border-color: rgba(180,83,9,0.25); color: var(--amber); }
@@ -163,6 +171,20 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
     }
   };
 
+  // The NEW link (client portal). Remembered as a negative id so it flashes "Copied" on its own button.
+  const handleCopyPortal = async (link: ShareLink) => {
+    const portalUrl = buildPortalShareUrl(link.token);
+    if (!portalUrl) return;
+    const ok = await copyToClipboard(portalUrl);
+    if (!mountedRef.current) return;
+    if (ok) {
+      setActionError("");
+      flashCopied(-link.id);
+    } else {
+      setActionError("Couldn't copy automatically — select the link and copy it manually.");
+    }
+  };
+
   const handleCreate = async () => {
     if (creating) return;
     setCreating(true);
@@ -182,8 +204,10 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
       );
       if (!mountedRef.current) return;
       setLinks((prev) => [created, ...(prev ?? [])]);
-      const copied = await copyToClipboard(buildShareUrl(created.token));
-      if (copied && mountedRef.current) flashCopied(created.id);
+      // Copy the client portal link (project status + RFIs in one link). Without a portal address configured, copy the official one.
+      const portalUrl = buildPortalShareUrl(created.token);
+      const copied = await copyToClipboard(portalUrl || buildShareUrl(created.token));
+      if (copied && mountedRef.current) flashCopied(portalUrl ? -created.id : created.id);
     } catch (err) {
       if (mountedRef.current) setActionError(errMsg(err));
     } finally {
@@ -251,7 +275,9 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
             <Lock size={15} aria-hidden="true" />
             <span>
               Anyone with a link can view this <strong>live and read-only</strong> — no login, and they can't change
-              anything. Their page updates automatically as you edit data here. You can revoke a link at any time.
+              anything. Their page updates automatically as you edit data here. The <strong>client portal link</strong>{" "}
+              shows the project status <strong>and</strong> the RFIs already sent to the client, under separate tabs.
+              You can revoke a link at any time.
             </span>
           </div>
 
@@ -273,24 +299,27 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
             <div className="sl-list">
               {links.map((link) => {
                 const url = buildShareUrl(link.token);
+                const portalUrl = buildPortalShareUrl(link.token);
                 const isCopied = copiedId === link.id;
+                const isPortalCopied = copiedId === -link.id;
                 const confirming = confirmRevokeId === link.id;
                 const revoking = revokingId === link.id;
                 return (
                   <div key={link.id} className={`sl-row${link.expired ? " is-expired" : ""}`}>
+                    <p className="sl-label">Official link (project status only)</p>
                     <div className="sl-url-line">
                       <input
                         className="sl-url"
                         readOnly
                         value={url}
-                        aria-label="Share link URL"
+                        aria-label="Official share link URL"
                         onFocus={(e) => e.currentTarget.select()}
                       />
                       <button
                         type="button"
                         className="icon-btn"
-                        title={isCopied ? "Copied!" : "Copy link"}
-                        aria-label={isCopied ? "Link copied" : "Copy link"}
+                        title={isCopied ? "Copied!" : "Copy official link"}
+                        aria-label={isCopied ? "Official link copied" : "Copy official link"}
                         onClick={() => handleCopy(link)}
                       >
                         {isCopied ? <Check size={15} /> : <Copy size={15} />}
@@ -300,12 +329,46 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title="Open the client's view in a new tab"
-                        aria-label="Open the client's view in a new tab"
+                        title="Open the official client view in a new tab"
+                        aria-label="Open the official client view in a new tab"
                       >
                         <ExternalLink size={15} />
                       </a>
                     </div>
+
+                    {portalUrl && (
+                      <>
+                        <p className="sl-label">Client portal link (Project Overview + RFIs)</p>
+                        <div className="sl-url-line">
+                          <input
+                            className="sl-url"
+                            readOnly
+                            value={portalUrl}
+                            aria-label="Client portal link URL"
+                            onFocus={(e) => e.currentTarget.select()}
+                          />
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title={isPortalCopied ? "Copied!" : "Copy client portal link"}
+                            aria-label={isPortalCopied ? "Client portal link copied" : "Copy client portal link"}
+                            onClick={() => handleCopyPortal(link)}
+                          >
+                            {isPortalCopied ? <Check size={15} /> : <Copy size={15} />}
+                          </button>
+                          <a
+                            className="icon-btn sl-icon-link"
+                            href={portalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open the client portal view in a new tab"
+                            aria-label="Open the client portal view in a new tab"
+                          >
+                            <ExternalLink size={15} />
+                          </a>
+                        </div>
+                      </>
+                    )}
 
                     <div className="sl-chips">
                       {link.scope === "CLIENT" && (
@@ -321,6 +384,7 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
                       <span className={`sl-chip${link.showDetails ? " warn" : ""}`}>
                         {link.showDetails ? "Team & remarks visible" : "Team & remarks hidden"}
                       </span>
+                      {portalUrl && <span className="sl-chip">Includes RFIs on the portal</span>}
                       <span className="sl-chip">
                         {link.lastViewedAt ? `Last viewed ${formatRelative(link.lastViewedAt)}` : "Not viewed yet"}
                       </span>
@@ -442,7 +506,7 @@ function ShareLinkDialogInner({ target, onClose }: { target: ShareTarget; onClos
               )}
             </button>
             <p style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginTop: 10 }}>
-              The new link is copied to your clipboard automatically.
+              The client portal link (project status + RFIs) is copied to your clipboard automatically.
             </p>
           </div>
         </div>

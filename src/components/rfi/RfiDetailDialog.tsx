@@ -182,6 +182,14 @@ export const RfiDetailDialog = ({
   const { viewOnly } = useRfiAccess();
   // Only the OWNER can share a single EXTERNAL RFI with the client as a live read-only link.
   const canShareLinks = role === "OWNER";
+  // Only an RFI the client has really received can be shared: never an iRFI, a draft, or one that is
+  // still with the Checker / Owner (the server enforces the same rule).
+  const rfiSentToClient =
+    !!rfi &&
+    rfi.teamType === "EXTERNAL" &&
+    rfi.status !== "DRAFTING" &&
+    rfi.status !== "INTERNAL_APPROVED" &&
+    (!rfi.internalStage || rfi.internalStage === "DISPATCHED");
   // An INTERNAL RFI that is in the Checker review workflow (it has an internal stage). One sent by an Owner has none.
   const inReviewWorkflow = !!rfi && rfi.teamType === "INTERNAL" && !!rfi.internalStage;
   const [shareOpen, setShareOpen] = useState(false);
@@ -418,7 +426,7 @@ export const RfiDetailDialog = ({
             {rfi ? <Highlight text={rfi.rfiNumber} query={searchQuery} /> : "RFI Details"}
             {rfi && <StatusBadge status={getDisplayStatus(rfi, authName)} />}
             {rfi?.legacyRfi && <OldRfiTag />}
-            {rfi && canShareLinks && rfi.teamType === "EXTERNAL" && (
+            {rfi && canShareLinks && rfiSentToClient && (
               <Button
                 type="button"
                 size="sm"

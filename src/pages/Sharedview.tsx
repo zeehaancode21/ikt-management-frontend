@@ -539,8 +539,10 @@ function ProjectCard({ project: p, open, onToggle, detailsIncluded, showYear, fl
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
-export default function SharedView() {
-  const { token = "" } = useParams<{ token: string }>();
+// `tokenProp` is used by /client?link=TOKEN (see ClientLink.tsx); /share/:token uses the URL param.
+export default function SharedView({ token: tokenProp }: { token?: string } = {}) {
+  const params = useParams<{ token: string }>();
+  const token = tokenProp ?? params.token ?? "";
   const live = useLiveShare(token);
   const { theme, toggleTheme } = useTheme();
   const { data, fatal, loadError, connectionIssue, lastRefreshed, refreshing, flash, slowLoad, refresh } = live;

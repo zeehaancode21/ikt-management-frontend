@@ -598,8 +598,10 @@ function RfiCard({ rfi: r, open, onToggle, flash }: RfiCardProps) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 type Filter = "all" | Group;
 
-export default function RfiSharedView() {
-  const { token = "" } = useParams<{ token: string }>();
+// `tokenProp` is used by /client?rfi=TOKEN (see ClientLink.tsx); /share/rfi/:token uses the URL param.
+export default function RfiSharedView({ token: tokenProp }: { token?: string } = {}) {
+  const params = useParams<{ token: string }>();
+  const token = tokenProp ?? params.token ?? "";
   const live = useLiveRfiShare(token);
   const { theme, toggleTheme } = useTheme();
   const { data, fatal, loadError, connectionIssue, lastRefreshed, refreshing, flash, slowLoad, paused, refresh } = live;

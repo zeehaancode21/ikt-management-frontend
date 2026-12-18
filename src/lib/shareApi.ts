@@ -285,6 +285,25 @@ export function buildShareUrl(token: string): string {
   return `${window.location.origin}${base}/share/${encodeURIComponent(token)}`;
 }
 
+/** The live client portal website (Cloudflare). Used on every build unless VITE_CLIENT_PORTAL_URL overrides it. */
+const DEFAULT_CLIENT_PORTAL_URL = "https://ikt-portal.zeehaancode.workers.dev";
+
+/**
+ * Where the separate client portal website lives.
+ *  - Default: https://ikt-portal.zeehaancode.workers.dev (the live portal), on your computer and on the live site.
+ *  - To use another address (for example a custom domain), set VITE_CLIENT_PORTAL_URL in your hosting settings.
+ */
+export function getClientPortalBase(): string {
+  const fromEnv = (import.meta.env.VITE_CLIENT_PORTAL_URL as string | undefined)?.trim().replace(/\/+$/, "");
+  return fromEnv || DEFAULT_CLIENT_PORTAL_URL;
+}
+
+/** The NEW client link, opened on the client portal: https://portal.../client=TOKEN (the token goes right after "client="). */
+export function buildPortalShareUrl(token: string): string {
+  const base = getClientPortalBase();
+  return base ? `${base}/client=${encodeURIComponent(token)}` : "";
+}
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {

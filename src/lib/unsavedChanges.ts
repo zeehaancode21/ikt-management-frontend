@@ -28,7 +28,7 @@ const IGNORED_INPUT_TYPES = new Set([
 ]);
 
 // Pages where typed values are never "work in progress".
-const IGNORED_PATHS = ["/login", "/share"];
+const IGNORED_PATHS = ["/login", "/share", "/client"];
 
 const isField = (t: EventTarget | null): t is Field =>
   t instanceof HTMLInputElement ||
