@@ -762,6 +762,15 @@ const animationStyles = `
     [data-work-report-table] .wr-history td[colspan] span { white-space: normal; }
     [data-work-report-table] .wr-history td:nth-child(4):not([colspan]) span { font-size: 9px; padding-left: 5px; padding-right: 5px; }
     [data-work-report-table] .wr-history td:nth-child(5) > div { flex-direction: column; gap: 4px; }
+    /* more room for Date and No., less between Work types and Actions */
+    [data-work-report-table] .wr-history th:nth-child(1) { width: 31% !important; }
+    [data-work-report-table] .wr-history th:nth-child(2) { width: 12% !important; }
+    [data-work-report-table] .wr-history th:nth-child(3) { width: 16% !important; }
+    [data-work-report-table] .wr-history th:nth-child(4) { width: 30% !important; }
+    [data-work-report-table] .wr-history th:nth-child(5) { width: 11% !important; }
+    [data-work-report-table] .wr-history tr > :nth-child(2):not([colspan]) { padding-left: 8px !important; }
+    [data-work-report-table] .wr-history tr > :nth-child(4):not([colspan]) { padding-right: 0 !important; }
+    [data-work-report-table] .wr-history tr > :nth-child(5) { padding-left: 1px !important; }
     /* icon-only View / Edit buttons */
     [data-work-report-table] .wr-history td:nth-child(5) button { font-size: 0; width: 30px; padding: 0; gap: 0; }
   }
