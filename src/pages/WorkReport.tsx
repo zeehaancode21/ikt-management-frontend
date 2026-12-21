@@ -733,6 +733,27 @@ const animationStyles = `
     }
   }
 
+  /* Keep headings and work-type words whole: "Total time" on one line, no lone "s". */
+  [data-work-report-table] th,
+  [data-work-report-table] td span {
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+
+  /* Phones: tighter columns so there is less empty space between them. */
+  @media (max-width: 768px) {
+    [data-work-report-table] th,
+    [data-work-report-table] td {
+      padding-left: 8px !important;
+      padding-right: 8px !important;
+    }
+  }
+
+  /* My Reports: bring "Entries" closer to "Date". */
+  [data-work-report-table] .wr-history tr > :first-child:not([colspan]) { padding-right: 2px !important; }
+  [data-work-report-table] .wr-history tr > :nth-child(2):not([colspan]) { padding-left: 4px !important; }
+
   [data-work-report-table] thead tr {
     border-bottom: 2px solid rgb(199 210 254) !important;
     background: linear-gradient(135deg, rgba(99, 102, 241, 0.03), rgba(139, 92, 246, 0.03));
@@ -1851,7 +1872,7 @@ const DateDetailModal = ({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${WORK_TYPE_COLORS[r.workType] ?? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap [word-break:normal] rounded-full px-2.5 py-1 text-[11px] font-semibold ${WORK_TYPE_COLORS[r.workType] ?? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                     }`}
                 >
                   <Tag className="h-2.5 w-2.5" aria-hidden="true" />
@@ -3308,12 +3329,12 @@ const EmployeeView = () => {
               data-work-report-table=""
               className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-700/60 bg-white dark:bg-slate-900 shadow-sm animate-fade-in-up custom-scrollbar"
             >
-              <Table className="min-w-[640px]">
+              <Table className="wr-history min-w-[520px] sm:min-w-[640px]">
                 <TableHeader>
                   <TableRow className="bg-slate-50/80 dark:bg-slate-800/60">
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Date</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Entries</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Total time</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Date</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Entries</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Total time</TableHead>
                     <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Work types</TableHead>
                     <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Actions</TableHead>
                   </TableRow>
