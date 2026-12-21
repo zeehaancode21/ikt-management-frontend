@@ -1799,6 +1799,15 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
         </div>
         <span className="sb-edge" aria-hidden="true" />
 
+        {/* Phones only (portrait or landscape): hide the logo + website tile to free up menu space.
+            The top padding keeps the first menu item clear of the fixed ☰ button. */}
+        <style>{`
+          @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+            .sb-aside .sb-logo-block { display: none !important; }
+            .sb-aside { padding-top: 56px; }
+          }
+        `}</style>
+
         {/* LOGO */}
         <div className={`sb-logo-block ${isMinimized ? 'minimized' : ''}`}>
           <div className="sb-logo-glow" />

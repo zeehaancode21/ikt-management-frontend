@@ -1,3 +1,6 @@
+import { confirmAsync } from "@/lib/confirm";
+import { useDraftSaved } from "@/hooks/useUnsavedChangesGuard";
+import { readDraft, writeDraft, clearDraft } from "@/lib/formDraft";
 import { useEffect, useState, useRef, FormEvent, useCallback, useId } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { format, differenceInCalendarDays } from "date-fns";
@@ -1123,15 +1126,22 @@ const EmployeeView = () => {
   const { name } = useAuth();
   const historyPanelId = useId();
 
+  // Unsent leave request, restored after a refresh or a new login.
+  const draftKey = `leave:${name || ""}`;
+  const [draft] = useState(() => readDraft<{
+    leaveType: string; dateMode: "single" | "range" | "half"; halfSession: "FIRST_HALF" | "SECOND_HALF";
+    fromDate: string; toDate: string; reason: string;
+  }>(draftKey));
+
   // Toggle between "Apply" (form) and "History" (view) modes
   const [employeeMode, setEmployeeMode] = useState<"apply" | "history">("apply");
 
-  const [leaveType, setLeaveType] = useState("SICK");
-  const [dateMode, setDateMode] = useState<"single" | "range" | "half">("single");
-  const [halfSession, setHalfSession] = useState<"FIRST_HALF" | "SECOND_HALF">("FIRST_HALF");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [reason, setReason] = useState("");
+  const [leaveType, setLeaveType] = useState(draft?.leaveType ?? "SICK");
+  const [dateMode, setDateMode] = useState<"single" | "range" | "half">(draft?.dateMode ?? "single");
+  const [halfSession, setHalfSession] = useState<"FIRST_HALF" | "SECOND_HALF">(draft?.halfSession ?? "FIRST_HALF");
+  const [fromDate, setFromDate] = useState(draft?.fromDate ?? "");
+  const [toDate, setToDate] = useState(draft?.toDate ?? "");
+  const [reason, setReason] = useState(draft?.reason ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [leaves, setLeaves] = useState<Leave[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1247,6 +1257,13 @@ const EmployeeView = () => {
   }, [fetchLeaveLimit]);
 
   // ── Form helpers ─────────────────────────────────────────────
+  useEffect(() => {
+    if (fromDate || toDate || reason) writeDraft(draftKey, { leaveType, dateMode, halfSession, fromDate, toDate, reason });
+    else clearDraft(draftKey);
+  }, [draftKey, leaveType, dateMode, halfSession, fromDate, toDate, reason]);
+
+  useDraftSaved(Boolean(fromDate || toDate || reason) && !reapprovalTarget);
+
   const resetForm = () => {
     setFromDate("");
     setToDate("");
@@ -1720,6 +1737,11 @@ const EmployeeView = () => {
             </ApplyStep>
 
             <div className="pfx-actions">
+              {(fromDate || toDate || reason) && (
+                <Button type="button" variant="ghost" disabled={submitting} onClick={async () => { if (await confirmAsync({ title: "Clear draft?", description: "Everything you've entered in this form will be removed.", confirmLabel: "Clear draft", cancelLabel: "Keep it", destructive: true })) resetForm(); }}>
+                  Clear draft
+                </Button>
+              )}
               <Button type="submit" disabled={submitting} className="pfx-go">
                 {submitting ? (
                   <>

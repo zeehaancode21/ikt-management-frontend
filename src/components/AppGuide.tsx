@@ -45,11 +45,25 @@ const everyone = (forOwner: boolean): Section[] => [
         : [{ title: "Announcements (Ctrl + A)", text: "The bell shows company announcements and notices.", how: "Click the bell or press Ctrl+A. Use Mark all read to clear the badge." }]),
       { title: "Notepad and tasks (Ctrl + N)", text: "A private notepad and a to-do list that only you can see. They are saved to your account.", how: "Press Ctrl+N or click the notepad icon. Type a note, or add tasks and tick them off." },
       { title: "Calculator", text: "A floating calculator you can keep open while working.", how: "Click the calculator icon." },
-      { title: "Quick jump (Ctrl + K)", text: "Search box that jumps to any page you are allowed to open, so you rarely need the sidebar.", how: "Press Ctrl+K, type part of a page name, use the arrow keys and press Enter." },
+      { title: "Quick search (Ctrl + K)", text: "Jumps to any page you are allowed to open. Up to 3 pages you visited recently are listed first, and the words you type can be in any order.", how: "Click the search (magnifier) icon in the header or press Ctrl+K, type part of a page name, use the arrow keys and press Enter." },
       { title: "Dark / light mode (Ctrl + T)", text: "Switches the whole app between light and dark.", how: "Click the sun/moon icon or press Ctrl+T (Ctrl+Alt+T on Windows and Linux)." },
       { title: "Offline and slow connection", text: "A yellow bar appears at the top when your internet is lost, with a Retry button. A softer notice appears when your connection is very slow (shown by Chrome, Edge and Android browsers).", how: "Press Retry once your Wi-Fi or data is back. The RFI list then refreshes by itself. Nothing is lost: changes simply wait until you are online." },
       { title: "Theme colour (palette icon)", text: "Choose the colour of the left panel and the app's highlights. It is saved to your account, so it follows you to any device.", how: "Click the palette icon, pick a colour or choose your own. Reset goes back to blue." },
       { title: "On leave today and holidays", text: "Shows who is on leave today and the list of upcoming holidays, so you can plan.", how: "Click the On leave today badge or the holiday icon in the header." },
+    ],
+  },
+  {
+    title: "Keeping your work safe",
+    items: [
+      { title: "Session ending warning", text: "A yellow bar appears in the last 15 minutes before your login runs out, so you can finish up and sign in again.", how: "Save your work, then press Sign in again on the bar. It asks you to confirm before signing you out." },
+      // The Owner reviews requests rather than filling these forms.
+      ...(forOwner
+        ? []
+        : [
+            { title: "Auto-saved drafts", text: "What you type in a leave request or a new Work Report is saved on this device, so a refresh or an expired login does not lose it. A draft is removed after you submit, or after 14 days without changes. It does not move to other devices, and edits to an already submitted report are not saved as drafts.", how: "For Leave, open the Leave Portal again. For Work Report, pick the same date again." },
+            { title: "Leaving a half-filled form", text: "If you switch pages with a draft, you are asked to Stay on this page or Save draft & leave. On other forms the choice is Discard & leave, which removes what you entered.", how: "Choose Stay on this page to keep working." },
+            { title: "Clear draft", text: "Empties the form and deletes its saved draft.", how: "Press Clear draft next to Submit, then confirm." },
+          ]),
     ],
   },
   {

@@ -92,6 +92,16 @@ export function hasUnsavedChanges(): boolean {
   return dirty;
 }
 
+// Screens whose input is currently auto-saved as a draft on this device.
+const drafts = new Set<string>();
+
+export function setDraftSaved(id: string, saved: boolean) {
+  if (saved) drafts.add(id);
+  else drafts.delete(id);
+}
+
+export const isDraftSaved = () => drafts.size > 0;
+
 /** Called after a successful save: what is on screen now is the new "clean" state. */
 export function markSaved() {
   edited.forEach((el) => baseline.set(el, el.value));

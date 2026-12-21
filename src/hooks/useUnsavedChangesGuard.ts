@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react";
-import { setExplicitDirty } from "@/lib/unsavedChanges";
+import { setExplicitDirty, setDraftSaved } from "@/lib/unsavedChanges";
 
 /**
  * Optional: tell the app that this screen currently holds unsaved data, for data
@@ -14,4 +14,12 @@ export function useUnsavedChangesGuard(dirty: boolean) {
     setExplicitDirty(id, dirty);
     return () => setExplicitDirty(id, false);
   }, [id, dirty]);
+}
+/** Tell the popup that what was typed here is kept as a draft, so leaving loses nothing. */
+export function useDraftSaved(saved: boolean) {
+  const id = useId();
+  useEffect(() => {
+    setDraftSaved(id, saved);
+    return () => setDraftSaved(id, false);
+  }, [id, saved]);
 }

@@ -1,3 +1,5 @@
+import { confirmAsync } from "@/lib/confirm";
+import { readDraft, writeDraft, clearDraft } from "@/lib/formDraft";
 import {
   useEffect,
   useState,
@@ -22,7 +24,7 @@ import { Link } from "react-router-dom";
 import api, { getErrorMessage } from "@/lib/api";
 import { groupByYear } from "@/lib/yearGrouping";
 import { useAuth } from "@/context/AuthContext";
-import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { useUnsavedChangesGuard, useDraftSaved } from "@/hooks/useUnsavedChangesGuard";
 import { PageHeader } from "@/components/PageHeader";
 import { FullSpinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
@@ -1925,6 +1927,8 @@ const DateDetailModal = ({
 const EmployeeView = () => {
   const today = format(new Date(), "yyyy-MM-dd");
 
+  const { name: draftOwner } = useAuth();
+  const draftKeyFor = (day: string) => `work-report:${draftOwner || ""}:${day}`;
   const [date, setDate] = useState("");
   const [entries, setEntries] = useState<WorkEntry[]>([createEntry()]);
 
@@ -1985,6 +1989,15 @@ const EmployeeView = () => {
   // New report with data entered (incl. custom dropdowns the automatic field
   // tracking can't see) → ask before the employee switches to another page.
   useUnsavedChangesGuard(hasDate && !isEditMode && hasAnyData && submitState === "idle");
+
+  useDraftSaved(Boolean(date) && !isEditMode && hasAnyData && submitState === "idle");
+
+  // Auto-save a new (unsent) report per date; remove it once submitted.
+  useEffect(() => {
+    if (!date || isEditMode) return;
+    if (submitState === "success" || !hasAnyData) clearDraft(draftKeyFor(date));
+    else writeDraft(draftKeyFor(date), entries);
+  }, [date, entries, isEditMode, hasAnyData, submitState, draftOwner]);
 
   const reportsByDate = reports.reduce<Record<string, Report[]>>((acc, r) => {
     if (!r.date) return acc;
@@ -2327,9 +2340,11 @@ const EmployeeView = () => {
       });
     } else {
       setIsEditMode(false);
-      setEntries([createEntry()]);
+      const saved = readDraft<WorkEntry[]>(draftKeyFor(newDate));
+      setEntries(saved?.length ? saved : [createEntry()]);
+      saved?.forEach((e) => e.client && fetchProjects(e.client));
       toast({
-        title: "Date selected",
+        title: saved?.length ? "Draft restored" : "Date selected",
         description: format(new Date(newDate), "MMMM d, yyyy"),
         className: "bg-emerald-500 text-white border-none text-xs",
         duration: 1500,
@@ -3106,6 +3121,18 @@ const EmployeeView = () => {
                     className="h-8 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 btn-hover-scale transition-colors duration-150 flex-1 sm:flex-none"
                   >
                     Discard changes
+                  </Button>
+                )}
+                {!isEditMode && hasAnyData && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={async () => { if (await confirmAsync({ title: "Clear draft?", description: "Everything you've entered in this form will be removed.", confirmLabel: "Clear draft", cancelLabel: "Keep it", destructive: true })) setEntries([createEntry()]); }}
+                    className="h-8 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-600 flex-1 sm:flex-none"
+                  >
+                    Clear draft
                   </Button>
                 )}
                 <Button

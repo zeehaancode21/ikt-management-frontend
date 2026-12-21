@@ -4,11 +4,17 @@ import { confirmAsync } from "@/lib/confirm";
 import {
   hasUnsavedChanges,
   installUnsavedTracking,
+  isDraftSaved,
   resetUnsavedTracking,
 } from "@/lib/unsavedChanges";
 
 const ask = () =>
-  confirmAsync({
+  confirmAsync(isDraftSaved() ? {
+    title: "Leave this page?",
+    description: "What you've entered is saved as a draft on this device. You can finish it later.",
+    confirmLabel: "Save draft & leave",
+    cancelLabel: "Stay on this page",
+  } : {
     title: "You have unsaved data",
     description:
       "You have added data on this screen that hasn't been saved.\nIf you leave now it will be lost. Do you want to discard it?",
@@ -124,7 +130,8 @@ export function UnsavedChangesGuard() {
   // Closing / refreshing the tab.
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!hasUnsavedChanges()) return;
+      // A saved draft comes back after a refresh, so no browser warning is needed.
+      if (!hasUnsavedChanges() || isDraftSaved()) return;
       e.preventDefault();
       e.returnValue = "";
     };
