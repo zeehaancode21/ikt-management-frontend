@@ -750,10 +750,6 @@ const animationStyles = `
     }
   }
 
-  /* My Reports: bring "Entries" closer to "Date". */
-  [data-work-report-table] .wr-history tr > :first-child:not([colspan]) { padding-right: 2px !important; }
-  [data-work-report-table] .wr-history tr > :nth-child(2):not([colspan]) { padding-left: 4px !important; }
-
   [data-work-report-table] thead tr {
     border-bottom: 2px solid rgb(199 210 254) !important;
     background: linear-gradient(135deg, rgba(99, 102, 241, 0.03), rgba(139, 92, 246, 0.03));
@@ -3332,11 +3328,11 @@ const EmployeeView = () => {
               <Table className="wr-history min-w-[520px] sm:min-w-[640px]">
                 <TableHeader>
                   <TableRow className="bg-slate-50/80 dark:bg-slate-800/60">
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Date</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Entries</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[1%]">Total time</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Work types</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Actions</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[20%]">Date</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[12%]">Entries</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[15%]">Total time</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[35%]">Work types</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[18%]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -3405,9 +3401,9 @@ const EmployeeView = () => {
                           <TableCell className="text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {multi ? (
                               <div className="flex flex-col gap-1">
-                                <span className="inline-flex items-center gap-1.5">
-                                  {fmt(leave.rangeFrom)}
-                                  <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">→</span>
+                                <span>{fmt(leave.rangeFrom)}</span>
+                                <span>
+                                  <span className="mr-1 text-slate-400 dark:text-slate-500">to</span>
                                   {fmt(leave.rangeTo)}
                                 </span>
                                 <span className="inline-flex w-fit items-center rounded-md border border-sky-200 bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300">
@@ -3470,6 +3466,9 @@ const EmployeeView = () => {
                             ) : null;
                           })()}
                           {fmt(dk)}
+                          {/* Badges go under the date so they don't widen the column for every row */}
+                          {(weekend || leave) && (
+                            <div className="mt-1 flex flex-col items-start gap-1">
                           {weekend && (
                             <span className="weekend-badge">
                               <span className="weekend-dot" />
@@ -3479,11 +3478,13 @@ const EmployeeView = () => {
                           {leave && (
                             <span
                               title={`${leaveDescription(leave)} · ${leaveStatusLabel(leave.status)}`}
-                              className="ml-2 inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                              className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
                             >
                               <Calendar className="h-3 w-3" aria-hidden="true" />
                               On leave · {leaveStatusLabel(leave.status)}
                             </span>
+                          )}
+                            </div>
                           )}
                         </TableCell>
                         <TableCell>
