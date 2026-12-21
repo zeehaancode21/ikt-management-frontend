@@ -11,7 +11,8 @@ import { FloatingCalculator } from "./FloatingCalculator";
 import { FloatingNotepad } from "./FloatingNotepad";
 import { HeaderOwnerMailLink } from "./HeaderOwnerMailLink";
 import { HeaderDocumentLink } from "./HeaderDocumentLink";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { RefreshCw } from "lucide-react";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { useRfiReplyCheck } from "@/hooks/useRfiReplyCheck";
 import { hardReload } from "./HardReloadButton";
@@ -111,6 +112,25 @@ export const AppLayout = () => {
 
   // Close the mobile drawer after navigating, and start every page at the top
   // (the scroll container is .page-main, so the browser won't reset it for us).
+  // If any letter of "Welcome, {name}" would be cut off, show a refresh-icon button instead.
+  const welcomeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const btn = welcomeRef.current;
+    const title = btn?.parentElement;
+    if (!btn || !title) return;
+    const fit = () => {
+      btn.classList.remove("is-compact"); // always measure the full greeting
+      const clipped = [title, btn, ...Array.from(btn.querySelectorAll<HTMLElement>(".hdr-greet, .hdr-name"))]
+        .some((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1);
+      if (clipped) btn.classList.add("is-compact");
+    };
+    fit();
+    const observer = new ResizeObserver(fit); // rotation, or header icons appearing
+    observer.observe(title);
+    document.fonts?.ready.then(fit);
+    return () => observer.disconnect();
+  }, [user?.name]);
+
   const pageMainRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     setSidebarOpen(false);
@@ -178,6 +198,7 @@ export const AppLayout = () => {
         <header className="app-header">
           <h1 className="header-title">
             <button
+              ref={welcomeRef}
               type="button"
               className="header-title-btn"
               onClick={handleWelcomeClick}
@@ -185,6 +206,7 @@ export const AppLayout = () => {
               title={`Welcome, ${formatDisplayName(user?.name || "User")} — click to hard reload (clears cache & loads the latest version)`}
               aria-label="Hard reload the app"
             >
+              <RefreshCw className={`hdr-refresh h-4 w-4 ${reloading ? "animate-spin" : ""}`} aria-hidden="true" />
               <span className="hdr-greet">Welcome,</span>{" "}
               <span className="hdr-name">{formatDisplayName(user?.name || "User")}</span>{" "}
               <span className="hdr-wave" aria-hidden="true">👋</span>
@@ -559,6 +581,14 @@ export const AppLayout = () => {
           .app-header .header-actions, .app-header .header-actions::after, .app-header .header-actions > * { animation: none !important; }
           .header-title-btn, .app-header .header-actions .header-icon-btn, .app-header .header-actions .header-icon-btn svg { transition: none !important; }
         }
+        /* Compact greeting: just the refresh symbol */
+        .header-title-btn .hdr-refresh { display: none; }
+        .header-title-btn.is-compact {
+          display: inline-flex !important; align-items: center; justify-content: center;
+          width: 36px; height: 36px; padding: 0 !important; border-radius: 50% !important;
+        }
+        .header-title-btn.is-compact > span { display: none !important; }
+        .header-title-btn.is-compact .hdr-refresh { display: block; }
         /* room around the greeting pill so its glow is not cut off by the title's overflow */
         .app-header .header-title { padding: 6px 8px 6px 2px; }
         @media (max-width: 768px) {
