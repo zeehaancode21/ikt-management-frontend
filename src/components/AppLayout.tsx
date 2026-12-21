@@ -18,6 +18,7 @@ import { hardReload } from "./HardReloadButton";
 import { useHeaderShortcuts } from "@/hooks/useHeaderShortcuts";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { CommandPalette } from "./CommandPalette";
+import { SessionExpiryBanner } from "./SessionExpiryBanner";
 import { OfflineBanner } from "./OfflineBanner";
 
 // ─── Display name formatter ────────────────────────────────────────────────
@@ -228,6 +229,7 @@ export const AppLayout = () => {
         </header>
 
         <OfflineBanner />
+        <SessionExpiryBanner />
 
         {/* PAGE CONTENT */}
         <main

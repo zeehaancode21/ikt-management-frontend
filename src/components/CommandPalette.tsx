@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -7,12 +8,24 @@ import { useRfiAccess } from "@/hooks/useRfiAccess";
 import { useProjectsAccess } from "@/hooks/useModuleAccess";
 import { SHORTCUT_EVENT } from "@/lib/shortcuts";
 
-type Cmd = { id: string; label: string; hint?: string; run: () => void };
+type Cmd = { id: string; label: string; hint?: string; to?: string; run: () => void };
+
+// Recently visited paths, kept per person on this device.
+const recentKey = (name: string | null) => `recent-pages:${name || ""}`;
+function readRecent(name: string | null): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(recentKey(name)) || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The list + search. Only mounted while open, so it costs nothing the rest of the time. */
 function PaletteBody({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const { role, name } = useAuth();
+  const { pathname } = useLocation();
   const { toggleTheme } = useTheme();
   const { allowed: hasRfi } = useRfiAccess();
   const { allowed: hasProjects } = useProjectsAccess();
@@ -71,13 +84,28 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       { id: "notepad", label: "Toggle Notepad", hint: "Ctrl+N", run: () => window.dispatchEvent(new Event(SHORTCUT_EVENT.notepad)) },
       { id: "theme", label: "Switch light / dark theme", hint: "Ctrl+T", run: toggleTheme },
     );
-    return list;
+    // Remember each page's path so it can be matched against recent visits.
+    const paths: Record<string, string> = {
+      admin: "/admin", media: "/social-hub", rfi: "/rfi", hub: "/employee-hub", hours: "/hours-dashboard",
+      projects: "/dashboard", wkdash: "/weekend-attendance/dashboard", mail: "/owner-mail", vault: "/vault",
+      mydocs: "/my-documents", reports: "/reports", leave: "/leave", perm: "/permission",
+      weekend: "/weekend-attendance", messages: "/messages", docs: "/documents", profile: "/my-profile",
+    };
+    return list.map((c) => ({ ...c, to: paths[c.id] }));
   }, [navigate, role, name, hasRfi, hasProjects, toggleTheme]);
 
   const results = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return t ? cmds.filter((c) => c.label.toLowerCase().includes(t)) : cmds;
-  }, [cmds, q]);
+    // Every typed word must appear, in any order ("dash week" finds Weekend Attendance Dashboard).
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) return cmds.filter((c) => words.every((w) => c.label.toLowerCase().includes(w)));
+    // Nothing typed: show up to 3 recent pages first, skipping the current one.
+    const recent = readRecent(name)
+      .filter((p) => p !== pathname)
+      .map((p) => cmds.find((c) => c.to === p))
+      .filter((c): c is Cmd => !!c)
+      .slice(0, 3);
+    return [...recent.map((c) => ({ ...c, hint: "Recent" })), ...cmds.filter((c) => !recent.some((r) => r.id === c.id))];
+  }, [cmds, q, name, pathname]);
 
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
@@ -136,6 +164,17 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
 /** Ctrl+K (or ⌘K) quick-jump. One keydown listener; nothing runs until it is opened. */
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const { name } = useAuth();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    try {
+      const next = [pathname, ...readRecent(name).filter((p) => p !== pathname)].slice(0, 6);
+      localStorage.setItem(recentKey(name), JSON.stringify(next));
+    } catch {
+      /* storage blocked: recents are optional */
+    }
+  }, [pathname, name]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -150,6 +189,15 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Quick search"
+        title="Quick search (Ctrl+K)"
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Search className="h-4 w-4" />
+      </button>
       <DialogContent className="top-[25%] max-w-lg gap-3 p-3">
         {open && <PaletteBody onClose={() => setOpen(false)} />}
       </DialogContent>
