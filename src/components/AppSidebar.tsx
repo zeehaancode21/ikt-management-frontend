@@ -1785,12 +1785,37 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
           LEAVE_PERMISSION_ENTRY,
         ];
 
+  // Phones (upright or tilted): keep the logo + website tile while the whole menu fits
+  // with it, and hide it only when the menu would otherwise have to scroll.
+  const asideRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const aside = asideRef.current;
+    const nav = aside?.querySelector(".sb-nav");
+    if (!aside || !nav) return;
+    const phone = window.matchMedia("(max-width: 767px), (max-height: 500px) and (pointer: coarse)");
+    const fit = () => {
+      aside.classList.remove("sb-no-logo"); // always measure with the tile showing
+      if (phone.matches && nav.scrollHeight > nav.clientHeight + 1) aside.classList.add("sb-no-logo");
+    };
+    fit();
+    const resize = new ResizeObserver(fit); // rotation, browser bars, keyboard
+    resize.observe(aside);
+    const items = new MutationObserver(fit); // menu items that arrive after loading
+    items.observe(nav, { childList: true, subtree: true });
+    window.addEventListener("resize", fit);
+    return () => {
+      resize.disconnect();
+      items.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [isMinimized]);
+
   return (
     <>
       <style>{sidebarStyles + minimizedStyles + glassHeaderStyles + fullGlassStyles}</style>
       {showCP && <ChangePasswordModal onClose={() => setShowCP(false)} />}
 
-      <aside className={`flex h-full w-full min-h-0 shrink-0 flex-col text-sidebar-foreground sb-aside ${isMinimized ? 'sidebar-minimized' : ''}`}>
+      <aside ref={asideRef} className={`flex h-full w-full min-h-0 shrink-0 flex-col text-sidebar-foreground sb-aside ${isMinimized ? 'sidebar-minimized' : ''}`}>
         {/* GLASS BACKDROP: drifting aurora the glass panels blur through */}
         <div className="sb-bg" aria-hidden="true">
           <span className="sb-orb sb-orb-a" />
@@ -1799,13 +1824,11 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
         </div>
         <span className="sb-edge" aria-hidden="true" />
 
-        {/* Phones only (portrait or landscape): hide the logo + website tile to free up menu space.
-            The top padding keeps the first menu item clear of the fixed ☰ button. */}
+        {/* Set by the effect above when a phone has no room for the logo tile. The top padding
+            keeps the first item clear of the fixed ☰ button. */}
         <style>{`
-          @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-            .sb-aside .sb-logo-block { display: none !important; }
-            .sb-aside { padding-top: 56px; }
-          }
+          .sb-aside.sb-no-logo .sb-logo-block { display: none !important; }
+          .sb-aside.sb-no-logo { padding-top: 56px; }
         `}</style>
 
         {/* LOGO */}
