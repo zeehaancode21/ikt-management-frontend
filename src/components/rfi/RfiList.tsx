@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useState, useEffect, useMemo, useRef } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { format, isValid } from "date-fns";
 import {
   Table,
@@ -11,7 +11,9 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { DisciplineTag, OldRfiTag, PriorityTag, RfiStatusBadge, TeamTypeTag } from "@/components/rfi/RfiTags";
-import { Download, Flag, Layers, Users, Filter as FilterIcon, ChevronDown, Mail, MessageSquare } from "lucide-react";
+import { AlignJustify, Download, Flag, Layers, LayoutGrid, List, Paperclip, Users, Filter as FilterIcon, ChevronDown, Mail, MessageSquare } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getPriorityTheme } from "@/lib/Rfivisuals";
 
 /** How this RFI was created: sent by email ("Mail") or kept inside the app ("No mail"). Plain icon + text with no pill, fill or border, so it can never be mistaken for a status / priority colour. */
 const MailModeBadge = ({ inAppOnly, iconOnly = false }: { inAppOnly?: boolean; iconOnly?: boolean }) =>
@@ -241,6 +243,60 @@ const useIsDesktop = () => {
 };
 
 
+// ── How the RFIs are shown: Compact < List < Tile (same three views as Dashboard -> My RFIs) ──
+// List = the original look (table on computers, cards on phones). The choice is remembered in this browser.
+type ViewMode = "compact" | "list" | "tile";
+const VIEW_KEY = "rfilist.view";
+const VIEW_OPTIONS: { value: ViewMode; label: string; hint: string; Icon: typeof List }[] = [
+  { value: "compact", label: "Compact", hint: "Compact - one line per RFI, minimum details", Icon: AlignJustify },
+  { value: "list", label: "List", hint: "List - only the important details", Icon: List },
+  { value: "tile", label: "Tile", hint: "Tiles - every detail of each RFI", Icon: LayoutGrid },
+];
+
+/** Show at most N lines of text, then "..." (the full text is in the tooltip). */
+const clampLines = (lines: number): CSSProperties => ({
+  display: "-webkit-box",
+  WebkitLineClamp: lines,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  overflowWrap: "anywhere",
+});
+
+/** Date text, or an em dash when the value is missing / not a date. */
+const fmtDate = (iso?: string | null, pattern = "dd MMM yyyy, hh:mm a"): string => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return isValid(d) ? format(d, pattern) : "—";
+};
+
+/** "a@x.com, b@x.com, c@x.com" -> first address + "+2 more" (full list stays in the tooltip). */
+const emailsSummary = (raw?: string | null): { text: string; full: string } => {
+  const list = String(raw ?? "")
+    .split(/[,;]+/)
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (list.length === 0) return { text: "—", full: "" };
+  return { text: list.length > 1 ? `${list[0]} +${list.length - 1} more` : list[0], full: list.join(", ") };
+};
+
+/** One label / value pair inside a tile. */
+const Detail = ({ label, value, title, full }: { label: string; value: ReactNode; title?: string; full?: boolean }) => (
+  <div className={cn("min-w-0", full && "col-span-2")}>
+    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{label}</dt>
+    <dd className="truncate text-xs text-foreground/90" title={title}>
+      {value}
+    </dd>
+  </div>
+);
+
+/** Look of a compact row / tile while the toolbar search is active (matching rows light up, the rest fade). */
+const matchClass = (match: "true" | "false" | undefined) =>
+  match === "true"
+    ? "border-indigo-500 bg-indigo-500/10 shadow-md ring-2 ring-indigo-500/30"
+    : match === "false"
+      ? "opacity-50"
+      : "";
+
 // ── helpers ──────────────────────────────────────────────────────────────
 
 // Rows are drawn in pages: a project with hundreds of RFIs used to create hundreds of table rows
@@ -400,6 +456,123 @@ const RfiCard = memo(function RfiCard({ rfi, idx, dateText, authName, query, mat
   );
 });
 
+// ── Compact row: ONE thin line per RFI with the minimum details ───────────
+const RfiCompactRow = memo(function RfiCompactRow({ rfi, idx, dateText, authName, query, match, onOpen }: RowProps) {
+  const accent = getPriorityTheme(toRfiPriority(rfi.priority)).accent;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(rfi.id)}
+      onKeyDown={(e) => handleRowKey(e, () => onOpen(rfi.id))}
+      data-rfi-match={match}
+      style={{ borderLeft: `3px solid ${accent}`, ...(idx < ANIMATED_ROWS ? { animationDelay: `${Math.min(idx, 12) * 25}ms` } : {}) }}
+      className={cn(
+        idx < ANIMATED_ROWS && "rfi-card",
+        "flex cursor-pointer items-center gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5 sm:gap-3",
+        "transition-all duration-200 hover:border-foreground/25 hover:bg-accent/40 hover:shadow-sm",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        matchClass(match)
+      )}
+    >
+      <span className="w-20 shrink-0 truncate text-[13px] font-bold text-foreground sm:w-24" title={rfi.rfiNumber}>
+        <Highlight text={rfi.rfiNumber} query={query} />
+      </span>
+      {rfi.legacyRfi && <OldRfiTag iconOnly />}
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" title={rfi.subject}>
+        <Highlight text={rfi.subject || "—"} query={query} />
+      </span>
+      <span className="flex shrink-0">
+        <RfiStatusBadge status={getDisplayStatus(rfi, authName)} className="whitespace-nowrap" />
+      </span>
+      <span className="hidden w-24 shrink-0 text-right text-[11px] text-muted-foreground sm:inline">
+        {dateText ? <Highlight text={dateText} query={query} /> : "—"}
+      </span>
+    </div>
+  );
+});
+
+// ── Tile: a vertical card per RFI that shows EVERY detail ─────────────────
+const RfiTile = memo(function RfiTile({ rfi, idx, dateText, authName, query, match, viewOnly, syncing, onOpen, onSync }: RowProps) {
+  const accent = getPriorityTheme(toRfiPriority(rfi.priority)).accent;
+  const from = rfi.senderName || rfi.sentBy || rfi.senderEmail || "—";
+  const to = emailsSummary(rfi.recipientEmail);
+  const cc = emailsSummary(rfi.ccEmails);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(rfi.id)}
+      onKeyDown={(e) => handleRowKey(e, () => onOpen(rfi.id))}
+      data-rfi-match={match}
+      style={{ borderTop: `3px solid ${accent}`, ...(idx < ANIMATED_ROWS ? { animationDelay: `${Math.min(idx, 12) * 35}ms` } : {}) }}
+      className={cn(
+        idx < ANIMATED_ROWS && "rfi-card",
+        "flex h-full cursor-pointer flex-col gap-3 rounded-xl border border-border/60 bg-background/60 p-3.5 text-left",
+        "transition-all duration-200 hover:-translate-y-0.5 hover:border-foreground/25 hover:bg-accent/30 hover:shadow-lg",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        matchClass(match)
+      )}
+    >
+      {/* header: RFI number | status */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-bold text-foreground" title={rfi.rfiNumber}>
+            <Highlight text={rfi.rfiNumber} query={query} />
+          </span>
+          {rfi.legacyRfi && <OldRfiTag iconOnly />}
+        </div>
+        <RfiStatusBadge status={getDisplayStatus(rfi, authName)} className="shrink-0 whitespace-nowrap" />
+      </div>
+
+      {/* subject */}
+      <p className="text-[13px] font-semibold leading-snug text-foreground" style={clampLines(3)} title={rfi.subject}>
+        <Highlight text={rfi.subject || "—"} query={query} />
+      </p>
+
+      {/* tags */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DisciplineTag discipline={rfi.discipline} />
+        {rfi.teamType && <TeamTypeTag teamType={rfi.teamType} />}
+        {!rfi.legacyRfi && <MailModeBadge inAppOnly={rfi.inAppOnly} />}
+        {rfi.status !== "CANCELLED" && <PriorityTag priority={rfi.priority} />}
+      </div>
+
+      {/* every other detail */}
+      <dl className="mt-auto grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/60 pt-3">
+        <Detail label="From" value={from} title={rfi.senderEmail || from} />
+        <Detail label="To" value={to.text} title={to.full} />
+        <Detail label="CC" value={cc.text} title={cc.full} />
+        <Detail
+          label="Attachment"
+          value={
+            rfi.attachment ? (
+              <span className="inline-flex max-w-full items-center gap-1">
+                <Paperclip className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">{rfi.attachment.originalName}</span>
+              </span>
+            ) : (
+              "None"
+            )
+          }
+          title={rfi.attachment?.originalName}
+        />
+        <Detail label="Created" value={dateText ? <Highlight text={dateText} query={query} /> : fmtDate(rfi.createdAt)} />
+        <Detail label="Reply received" value={fmtDate(rfi.responseReceivedAt)} />
+        {rfi.checkerUsername && <Detail label="Checker" value={rfi.checkerUsername} />}
+        {rfi.ownerUsername && <Detail label="Owner" value={rfi.ownerUsername} />}
+        {rfi.internalRfiNumber && <Detail label="Internal no." value={rfi.internalRfiNumber} />}
+        {rfi.responseNotes && <Detail full label="Notes" value={rfi.responseNotes} title={rfi.responseNotes} />}
+      </dl>
+
+      {/* actions (preview / sync / download) */}
+      <div className="flex items-center justify-end border-t border-border/60 pt-2">
+        <RfiRowActions rfi={rfi} viewOnly={viewOnly} syncing={syncing} onSync={onSync} />
+      </div>
+    </div>
+  );
+});
+
 // ── Desktop table row ───────────────────────────────────────────────────
 const RfiTableRow = memo(function RfiTableRow({ rfi, idx, dateText, authName, query, match, viewOnly, syncing, onOpen, onSync }: RowProps) {
   return (
@@ -464,6 +637,23 @@ const RfiListImpl = ({ projectName, rfis: rfisFromParent, loading, onRefresh, on
   // "Check for replies" imports emails and can change an RFI's status, so view-only people do not get it.
   const { viewOnly } = useRfiAccess();
   const isDesktop = useIsDesktop();
+  // Compact / List / Tile (remembered in this browser).
+  const [view, setView] = useState<ViewMode>(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_KEY);
+      return saved === "tile" || saved === "compact" ? saved : "list";
+    } catch {
+      return "list";
+    }
+  });
+  const changeView = (v: ViewMode) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* storage not available - the choice just lasts until the page is reloaded */
+    }
+  };
   const [selectedRfiId, setSelectedRfiId] = useState<number | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // Once opened, the popup stays mounted so its close animation still plays.
@@ -630,7 +820,7 @@ const RfiListImpl = ({ projectName, rfis: rfisFromParent, loading, onRefresh, on
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [hasMore, visibleCount, isDesktop]);
+  }, [hasMore, visibleCount, isDesktop, view]);
 
   const toggleStatus = useCallback(
     (s: string) => setSelectedStatuses((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s])),
@@ -713,6 +903,37 @@ const RfiListImpl = ({ projectName, rfis: rfisFromParent, loading, onRefresh, on
   return (
     <div ref={tableRef} className="space-y-2" data-rfi-table>
       <RowStyles />
+      {/* Compact / List / Tile switch (same as Dashboard -> My RFIs) */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-muted-foreground">
+          {visibleRfis.length === rfis.length ? `${rfis.length} RFIs` : `${visibleRfis.length} of ${rfis.length} RFIs`}
+        </span>
+        <div
+          role="group"
+          aria-label="Choose how RFIs are shown: compact, list or tiles"
+          className="inline-flex items-center rounded-lg border border-foreground/20 bg-background/60 p-0.5"
+        >
+          {VIEW_OPTIONS.map(({ value, label, hint, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              title={hint}
+              onClick={() => changeView(value)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view === value
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       {controlledFilters ? (
         <div data-rfi-filters>
           {filtersOpen && (
@@ -857,8 +1078,50 @@ const RfiListImpl = ({ projectName, rfis: rfisFromParent, loading, onRefresh, on
         </div>
       )}
 
+      {/* Compact: one thin line per RFI */}
+      {view === "compact" && (
+        <div className="space-y-1">
+          {shownRfis.map((rfi, idx) => (
+            <RfiCompactRow
+              key={rfi.id}
+              rfi={rfi}
+              idx={idx}
+              dateText={searchIndex.get(rfi.id)?.date ?? ""}
+              authName={authName}
+              query={searchQuery}
+              match={rowMatch(rfi)}
+              viewOnly={viewOnly}
+              syncing={syncingRfiId === rfi.id}
+              onOpen={openDetails}
+              onSync={handleSyncRow}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Tile: every detail of each RFI, in a responsive grid (1 / 2 / 3 per row) */}
+      {view === "tile" && (
+        <div className="grid items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shownRfis.map((rfi, idx) => (
+            <RfiTile
+              key={rfi.id}
+              rfi={rfi}
+              idx={idx}
+              dateText={searchIndex.get(rfi.id)?.date ?? ""}
+              authName={authName}
+              query={searchQuery}
+              match={rowMatch(rfi)}
+              viewOnly={viewOnly}
+              syncing={syncingRfiId === rfi.id}
+              onOpen={openDetails}
+              onSync={handleSyncRow}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Phones: one card per RFI (an 8-column table is unreadable on a small screen) */}
-      {!isDesktop && (
+      {view === "list" && !isDesktop && (
         <div className="space-y-2 md:hidden">
           {shownRfis.map((rfi, idx) => (
             <RfiCard
@@ -878,7 +1141,7 @@ const RfiListImpl = ({ projectName, rfis: rfisFromParent, loading, onRefresh, on
         </div>
       )}
 
-      {isDesktop && (
+      {view === "list" && isDesktop && (
         <div className="hidden overflow-hidden rounded-lg border-[1.5px] border-foreground/25 shadow-sm md:block">
           {/*
             table-auto: every column except Subject shrink-wraps to its content (`w-px whitespace-nowrap`),
