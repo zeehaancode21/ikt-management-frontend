@@ -750,6 +750,22 @@ const animationStyles = `
     }
   }
 
+  /* My Reports on phones: fit all five columns without sideways scrolling. */
+  @media (max-width: 640px) {
+    [data-work-report-table] table.wr-history { min-width: 0 !important; width: 100%; }
+    [data-work-report-table] .wr-history th { width: auto !important; font-size: 9px; letter-spacing: 0; }
+    [data-work-report-table] .wr-history th,
+    [data-work-report-table] .wr-history td { padding-left: 3px !important; padding-right: 3px !important; }
+    [data-work-report-table] .wr-history td:first-child { font-size: 11px; }
+    [data-work-report-table] .wr-history td:first-child > span:first-child { display: flex; width: fit-content; margin: 0 0 2px; }
+    [data-work-report-table] .wr-history td:first-child div span,
+    [data-work-report-table] .wr-history td[colspan] span { white-space: normal; }
+    [data-work-report-table] .wr-history td:nth-child(4):not([colspan]) span { font-size: 9px; padding-left: 5px; padding-right: 5px; }
+    [data-work-report-table] .wr-history td:nth-child(5) > div { flex-direction: column; gap: 4px; }
+    /* icon-only View / Edit buttons */
+    [data-work-report-table] .wr-history td:nth-child(5) button { font-size: 0; width: 30px; padding: 0; gap: 0; }
+  }
+
   [data-work-report-table] thead tr {
     border-bottom: 2px solid rgb(199 210 254) !important;
     background: linear-gradient(135deg, rgba(99, 102, 241, 0.03), rgba(139, 92, 246, 0.03));
@@ -1138,6 +1154,16 @@ const animationStyles = `
   .wr-date-icon { transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1); }
   .wr-date-card:hover .wr-date-icon,
   .wr-date-card:focus-within .wr-date-icon { transform: translateY(-2px) rotate(-6deg) scale(1.08); }
+
+  /* Night mode: show the calendar in its daytime colours on a soft light tile
+     (the white recolouring made its inside look pitch black). */
+  .dark .wr-date-icon {
+    padding: 5px;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #ffffff, #e0e7ff);
+    box-shadow: 0 0 0 1px rgba(165, 180, 252, 0.5), 0 8px 22px -8px rgba(129, 140, 248, 0.7);
+  }
+  .dark .wr-date-icon img { filter: none !important; mix-blend-mode: multiply; }
 
   .wr-date-ring {
     position: absolute;
@@ -3329,8 +3355,8 @@ const EmployeeView = () => {
                 <TableHeader>
                   <TableRow className="bg-slate-50/80 dark:bg-slate-800/60">
                     <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[20%]">Date</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[12%]">Entries</TableHead>
-                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[15%]">Total time</TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[12%]"><span className="sm:hidden">No.</span><span className="hidden sm:inline">Entries</span></TableHead>
+                    <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[15%]"><span className="sm:hidden">Time</span><span className="hidden sm:inline">Total time</span></TableHead>
                     <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[35%]">Work types</TableHead>
                     <TableHead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide w-[18%]">Actions</TableHead>
                   </TableRow>
