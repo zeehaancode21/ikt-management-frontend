@@ -1824,6 +1824,23 @@ const DateDetailModal = ({
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
+  // Phones only: the app scrolls inside ".page-main" (not the body), so lock that
+  // too while the popup is open, otherwise the list behind it keeps scrolling.
+  useEffect(() => {
+    if (!open) return;
+    if (typeof window === "undefined" || !window.matchMedia("(max-width: 768px)").matches) return;
+    const main = document.querySelector<HTMLElement>(".page-main");
+    const html = document.documentElement;
+    const prevMain = main ? main.style.overflowY : "";
+    const prevHtml = html.style.overflow;
+    if (main) main.style.overflowY = "hidden";
+    html.style.overflow = "hidden";
+    return () => {
+      if (main) main.style.overflowY = prevMain;
+      html.style.overflow = prevHtml;
+    };
+  }, [open]);
+
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && open) onClose();
@@ -1840,6 +1857,7 @@ const DateDetailModal = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-sm animate-backdrop"
+        style={{ touchAction: "none" }}
         onClick={onClose}
         role="presentation"
       />
@@ -1893,7 +1911,7 @@ const DateDetailModal = ({
         </div>
 
         {/* Scrollable entries */}
-        <div className="overflow-y-auto p-3 sm:p-4 space-y-3 flex-1 custom-scrollbar">
+        <div className="overflow-y-auto p-3 sm:p-4 space-y-3 flex-1 custom-scrollbar" style={{ overscrollBehavior: "contain" }}>
           {entries.map((r, idx) => (
             <div
               key={r.id}
