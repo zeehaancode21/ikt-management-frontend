@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, ReactNode } from "react";
 import api from "@/lib/api";
 import { useAuth } from "./AuthContext";
 import { useWebSocket } from "./WebSocketContext";
@@ -51,7 +51,15 @@ export const NotificationsProvider = ({ children }: { children: ReactNode }) => 
       .get<Partial<ModuleCounts>>("/notifications/module-counts")
       .then((res) => {
         if (!mountedRef.current) return;
-        setCounts({ ...EMPTY_COUNTS, ...res.data });
+        const next = { ...EMPTY_COUNTS, ...res.data };
+        setCounts((prev) =>
+          prev.messages === next.messages &&
+          prev.leave === next.leave &&
+          prev.permission === next.permission &&
+          prev.rfi === next.rfi
+            ? prev
+            : next
+        );
       })
       .catch(() => {
         // Silently ignore — the badges just won't update this cycle.
@@ -125,8 +133,13 @@ export const NotificationsProvider = ({ children }: { children: ReactNode }) => 
 
   const totalCount = counts.messages + counts.leave + counts.permission + counts.rfi;
 
+  const value = useMemo(
+    () => ({ counts, totalCount, refresh, markModuleRead }),
+    [counts, totalCount, refresh, markModuleRead]
+  );
+
   return (
-    <NotificationsContext.Provider value={{ counts, totalCount, refresh, markModuleRead }}>
+    <NotificationsContext.Provider value={value}>
       {children}
     </NotificationsContext.Provider>
   );

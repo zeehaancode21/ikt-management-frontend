@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useWebSocket } from "@/context/WebSocketContext";
@@ -1474,6 +1474,192 @@ export default function Messages() {
   const canManageGroup = currentGroupTarget?.createdBy === name;
 
   // ─── Render ──────────────────────────────────────────────────────────────────
+  // ── Message lists, built only when the messages themselves change ────────────
+  // Typing in the box used to rebuild EVERY message bubble on each keystroke (slow in long chats).
+  // The handlers are read through a ref so they are always the latest ones without forcing a rebuild.
+  const latestHandlers = useRef({ scrollToMessage, toggleDmReaction, toggleGroupReaction, startReply, requestDeleteMessage });
+  latestHandlers.current = { scrollToMessage, toggleDmReaction, toggleGroupReaction, startReply, requestDeleteMessage };
+
+  const dmMessageNodes = useMemo(
+    () =>
+      conversation.map((msg, i) => {
+                    const isMine = msg.senderUsername === name;
+                    const prev = conversation[i - 1];
+                    const showSender = !prev || prev.senderUsername !== msg.senderUsername;
+                    const showDivider = !prev || dateKey(msg.sentAt) !== dateKey(prev.sentAt);
+                    return (
+                      <div
+                        key={msg.id}
+                        ref={(el) => { messageBubbleRefs.current[msg.id] = el; }}
+                        className={`${removingMessageIds.has(msg.id) ? "msg-item-removing" : ""} ${highlightedMessageId === msg.id ? "msg-item-highlighted" : ""}`}
+                      >
+                        {showDivider && <div className="msg-day-divider"><span>{longDateLabel(msg.sentAt)}</span></div>}
+                        <div className={`msg-bubble-group msg-bubble-wrap ${isMine ? "mine" : "theirs"}`}>
+                          {showSender && !isMine && <div className="msg-sender-label">{formatDisplayName(msg.senderUsername)}</div>}
+                          {(msg.content || msg.replyToId) && (
+                            <div className={`msg-bubble ${isMine ? "mine" : "theirs"}`}>
+                              {msg.replyToId && (
+                                <ReplyQuoteBlock
+                                  replyToId={msg.replyToId}
+                                  sender={formatDisplayName(msg.replyToSender || "")}
+                                  content={msg.replyToContent}
+                                  hasAttachment={msg.replyToHasAttachment}
+                                  isMine={isMine}
+                                  onJump={(id) => latestHandlers.current.scrollToMessage(id)}
+                                />
+                              )}
+                              {msg.content}
+                            </div>
+                          )}
+                          {msg.attachments?.map(attachment => (
+                            <FileAttachment key={attachment.id} attachment={attachment} isMine={isMine} />
+                          ))}
+                          <ReactionPills
+                            reactions={msg.reactions}
+                            currentUser={name!}
+                            onToggle={(emoji) => latestHandlers.current.toggleDmReaction(msg, emoji)}
+                          />
+                          <div className={`msg-bubble-meta ${isMine ? "mine" : ""}`}>
+                            <span>{fmtTime(msg.sentAt)}</span>
+                            {isMine && <span aria-label={msg.readByReceiver ? "Read" : "Sent"} style={{ fontSize: 12 }}>{msg.readByReceiver ? "✓✓" : "✓"}</span>}
+                            <button
+                              type="button"
+                              className="msg-reply-trigger"
+                              title="Reply"
+                              aria-label={`Reply to ${formatDisplayName(msg.senderUsername)}`}
+                              onClick={() => latestHandlers.current.startReply(msg)}
+                            >
+                              <Reply size={12} aria-hidden="true" />
+                            </button>
+                            <ReactionControl align={isMine ? "right" : "left"} onReact={(emoji) => latestHandlers.current.toggleDmReaction(msg, emoji)} />
+                            {isMine && (
+                              <button
+                                type="button"
+                                className="msg-delete-trigger"
+                                title="Delete message"
+                                aria-label="Delete message"
+                                onClick={(e) => latestHandlers.current.requestDeleteMessage(msg, e)}
+                              >
+                                <Trash2 size={12} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversation, name, removingMessageIds, highlightedMessageId]
+  );
+
+  const groupMessageNodes = useMemo(() => {
+    if (chatTarget?.type !== "group") return null;
+    const groupId = chatTarget.group.id;
+    return groupMessages.map((msg, i) => {
+                    const isMine = msg.senderUsername === name;
+                    const prev = groupMessages[i - 1];
+                    const showSender = !prev || prev.senderUsername !== msg.senderUsername;
+                    const showDivider = !prev || dateKey(msg.sentAt) !== dateKey(prev.sentAt);
+                    return (
+                      <div
+                        key={msg.id}
+                        ref={(el) => { messageBubbleRefs.current[msg.id] = el; }}
+                        className={highlightedMessageId === msg.id ? "msg-item-highlighted" : ""}
+                      >
+                        {showDivider && <div className="msg-day-divider"><span>{longDateLabel(msg.sentAt)}</span></div>}
+                        <div className={`msg-bubble-group msg-bubble-wrap ${isMine ? "mine" : "theirs"}`}>
+                          {showSender && !isMine && (
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, paddingLeft: 6 }}>
+                              <UserAvatar username={msg.senderUsername} size={20} />
+                              <span className="msg-sender-label" style={{ marginBottom: 0, padding: 0 }}>{formatDisplayName(msg.senderUsername)}</span>
+                            </div>
+                          )}
+                          {msg.messageType === "POLL" ? (
+                            <PollBubble
+                              msg={msg}
+                              currentUser={name!}
+                              groupId={groupId}
+                              onVoted={(updated) =>
+                                setGroupMessages((prev) => prev.map((m) => m.id === updated.id ? updated : m))
+                              }
+                            />
+                          ) : (
+                            <>
+                              {(msg.content || msg.replyToId) && (
+                                <div className={`msg-bubble ${isMine ? "mine" : "theirs"}`}>
+                                  {msg.replyToId && (
+                                    <ReplyQuoteBlock
+                                      replyToId={msg.replyToId}
+                                      sender={formatDisplayName(msg.replyToSender || "")}
+                                      content={msg.replyToContent}
+                                      hasAttachment={msg.replyToHasAttachment}
+                                      isMine={isMine}
+                                      onJump={(id) => latestHandlers.current.scrollToMessage(id)}
+                                    />
+                                  )}
+                                  {msg.content}
+                                </div>
+                              )}
+                              {msg.attachments?.map(attachment => (
+                                <FileAttachment key={attachment.id} attachment={attachment} isMine={isMine} />
+                              ))}
+                              <ReactionPills
+                                reactions={msg.reactions}
+                                currentUser={name!}
+                                onToggle={(emoji) => latestHandlers.current.toggleGroupReaction(msg, emoji)}
+                              />
+                            </>
+                          )}
+                          <div className={`msg-bubble-meta ${isMine ? "mine" : ""}`}>
+                            <span>{fmtTime(msg.sentAt)}</span>
+                            {msg.messageType !== "POLL" && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="msg-reply-trigger"
+                                  title="Reply"
+                                  aria-label={`Reply to ${formatDisplayName(msg.senderUsername)}`}
+                                  onClick={() => latestHandlers.current.startReply(msg)}
+                                >
+                                  <Reply size={12} aria-hidden="true" />
+                                </button>
+                                <ReactionControl align={isMine ? "right" : "left"} onReact={(emoji) => latestHandlers.current.toggleGroupReaction(msg, emoji)} />
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupMessages, name, highlightedMessageId, chatTarget]);
+
+  // ── Catch up after a dropped connection ──────────────────────────────────────
+  // If the live connection was lost (server asleep, bad network) and comes back, messages sent in the
+  // meantime never arrived. Reload once at that moment. The first connection is skipped (the page is
+  // already loading its data), and nothing is polled.
+  const reconnectRefresh = useRef<() => void>(() => {});
+  reconnectRefresh.current = () => {
+    const target = chatTargetRef.current;
+    fetchInbox(0, true);
+    fetchGroups();
+    if (target?.type === "user") fetchConversation(0, true);
+    else if (target?.type === "group") fetchGroupMessages();
+  };
+  const hadConnectionRef = useRef(false);
+  const droppedRef = useRef(false);
+  useEffect(() => {
+    if (connected) {
+      if (droppedRef.current) {
+        droppedRef.current = false;
+        reconnectRefresh.current();
+      }
+      hadConnectionRef.current = true;
+    } else if (hadConnectionRef.current) {
+      droppedRef.current = true;
+    }
+  }, [connected]);
+
   return (
     <div className="msg-container">
       <style>{`
@@ -2306,82 +2492,7 @@ export default function Messages() {
                     <p>This is the beginning of this group chat. Say hello!</p>
                   </div>
                 ) : (
-                  groupMessages.map((msg, i) => {
-                    const isMine = msg.senderUsername === name;
-                    const prev = groupMessages[i - 1];
-                    const showSender = !prev || prev.senderUsername !== msg.senderUsername;
-                    const showDivider = !prev || dateKey(msg.sentAt) !== dateKey(prev.sentAt);
-                    return (
-                      <div
-                        key={msg.id}
-                        ref={(el) => { messageBubbleRefs.current[msg.id] = el; }}
-                        className={highlightedMessageId === msg.id ? "msg-item-highlighted" : ""}
-                      >
-                        {showDivider && <div className="msg-day-divider"><span>{longDateLabel(msg.sentAt)}</span></div>}
-                        <div className={`msg-bubble-group msg-bubble-wrap ${isMine ? "mine" : "theirs"}`}>
-                          {showSender && !isMine && (
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, paddingLeft: 6 }}>
-                              <UserAvatar username={msg.senderUsername} size={20} />
-                              <span className="msg-sender-label" style={{ marginBottom: 0, padding: 0 }}>{formatDisplayName(msg.senderUsername)}</span>
-                            </div>
-                          )}
-                          {msg.messageType === "POLL" ? (
-                            <PollBubble
-                              msg={msg}
-                              currentUser={name!}
-                              groupId={chatTarget.group.id}
-                              onVoted={(updated) =>
-                                setGroupMessages((prev) => prev.map((m) => m.id === updated.id ? updated : m))
-                              }
-                            />
-                          ) : (
-                            <>
-                              {(msg.content || msg.replyToId) && (
-                                <div className={`msg-bubble ${isMine ? "mine" : "theirs"}`}>
-                                  {msg.replyToId && (
-                                    <ReplyQuoteBlock
-                                      replyToId={msg.replyToId}
-                                      sender={formatDisplayName(msg.replyToSender || "")}
-                                      content={msg.replyToContent}
-                                      hasAttachment={msg.replyToHasAttachment}
-                                      isMine={isMine}
-                                      onJump={scrollToMessage}
-                                    />
-                                  )}
-                                  {msg.content}
-                                </div>
-                              )}
-                              {msg.attachments?.map(attachment => (
-                                <FileAttachment key={attachment.id} attachment={attachment} isMine={isMine} />
-                              ))}
-                              <ReactionPills
-                                reactions={msg.reactions}
-                                currentUser={name!}
-                                onToggle={(emoji) => toggleGroupReaction(msg, emoji)}
-                              />
-                            </>
-                          )}
-                          <div className={`msg-bubble-meta ${isMine ? "mine" : ""}`}>
-                            <span>{fmtTime(msg.sentAt)}</span>
-                            {msg.messageType !== "POLL" && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="msg-reply-trigger"
-                                  title="Reply"
-                                  aria-label={`Reply to ${formatDisplayName(msg.senderUsername)}`}
-                                  onClick={() => startReply(msg)}
-                                >
-                                  <Reply size={12} aria-hidden="true" />
-                                </button>
-                                <ReactionControl align={isMine ? "right" : "left"} onReact={(emoji) => toggleGroupReaction(msg, emoji)} />
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+                  groupMessageNodes
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -2486,72 +2597,7 @@ export default function Messages() {
                     <p>This is the beginning of your conversation. Say hello!</p>
                   </div>
                 ) : (
-                  conversation.map((msg, i) => {
-                    const isMine = msg.senderUsername === name;
-                    const prev = conversation[i - 1];
-                    const showSender = !prev || prev.senderUsername !== msg.senderUsername;
-                    const showDivider = !prev || dateKey(msg.sentAt) !== dateKey(prev.sentAt);
-                    return (
-                      <div
-                        key={msg.id}
-                        ref={(el) => { messageBubbleRefs.current[msg.id] = el; }}
-                        className={`${removingMessageIds.has(msg.id) ? "msg-item-removing" : ""} ${highlightedMessageId === msg.id ? "msg-item-highlighted" : ""}`}
-                      >
-                        {showDivider && <div className="msg-day-divider"><span>{longDateLabel(msg.sentAt)}</span></div>}
-                        <div className={`msg-bubble-group msg-bubble-wrap ${isMine ? "mine" : "theirs"}`}>
-                          {showSender && !isMine && <div className="msg-sender-label">{formatDisplayName(msg.senderUsername)}</div>}
-                          {(msg.content || msg.replyToId) && (
-                            <div className={`msg-bubble ${isMine ? "mine" : "theirs"}`}>
-                              {msg.replyToId && (
-                                <ReplyQuoteBlock
-                                  replyToId={msg.replyToId}
-                                  sender={formatDisplayName(msg.replyToSender || "")}
-                                  content={msg.replyToContent}
-                                  hasAttachment={msg.replyToHasAttachment}
-                                  isMine={isMine}
-                                  onJump={scrollToMessage}
-                                />
-                              )}
-                              {msg.content}
-                            </div>
-                          )}
-                          {msg.attachments?.map(attachment => (
-                            <FileAttachment key={attachment.id} attachment={attachment} isMine={isMine} />
-                          ))}
-                          <ReactionPills
-                            reactions={msg.reactions}
-                            currentUser={name!}
-                            onToggle={(emoji) => toggleDmReaction(msg, emoji)}
-                          />
-                          <div className={`msg-bubble-meta ${isMine ? "mine" : ""}`}>
-                            <span>{fmtTime(msg.sentAt)}</span>
-                            {isMine && <span aria-label={msg.readByReceiver ? "Read" : "Sent"} style={{ fontSize: 12 }}>{msg.readByReceiver ? "✓✓" : "✓"}</span>}
-                            <button
-                              type="button"
-                              className="msg-reply-trigger"
-                              title="Reply"
-                              aria-label={`Reply to ${formatDisplayName(msg.senderUsername)}`}
-                              onClick={() => startReply(msg)}
-                            >
-                              <Reply size={12} aria-hidden="true" />
-                            </button>
-                            <ReactionControl align={isMine ? "right" : "left"} onReact={(emoji) => toggleDmReaction(msg, emoji)} />
-                            {isMine && (
-                              <button
-                                type="button"
-                                className="msg-delete-trigger"
-                                title="Delete message"
-                                aria-label="Delete message"
-                                onClick={(e) => requestDeleteMessage(msg, e)}
-                              >
-                                <Trash2 size={12} aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+                  dmMessageNodes
                 )}
                 <div ref={messagesEndRef} />
               </div>

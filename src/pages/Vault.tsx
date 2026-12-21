@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -54,6 +54,8 @@ export default function Vault() {
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [viewingDoc, setViewingDoc] = useState<{ id: number; name: string; type: string } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const unlockAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (unlockAnimTimer.current) clearTimeout(unlockAnimTimer.current); }, []);
 
   const [employees, setEmployees] = useState<KycStatus[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -70,6 +72,12 @@ export default function Vault() {
   }, []);
 
   const lockVault = () => {
+    // Also close any open document so the decrypted file does not stay in browser memory.
+    setViewerUrl(null);
+    setViewerContentType(null);
+    setViewerError(false);
+    setViewingDoc(null);
+    setIsFullscreen(false);
     setVaultToken(null);
     setSecondsLeft(0);
     setSelected(null);
@@ -78,16 +86,26 @@ export default function Vault() {
     setIsUnlocked(false);
   };
 
+  // One timer per unlock. It counts down once a second and locks the vault at zero.
+  const lockVaultRef = useRef(lockVault);
+  lockVaultRef.current = lockVault;
+  const unlocked = !!vaultToken;
   useEffect(() => {
-    if (!vaultToken || secondsLeft <= 0) return;
-    const t = setInterval(() => {
-      setSecondsLeft((s) => {
-        if (s <= 1) { lockVault(); return 0; }
-        return s - 1;
-      });
-    }, 1000);
+    if (!unlocked) return;
+    const t = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
-  }, [vaultToken, secondsLeft]);
+  }, [unlocked]);
+
+  useEffect(() => {
+    if (unlocked && secondsLeft <= 0) lockVaultRef.current();
+  }, [unlocked, secondsLeft]);
+
+  // Free the open document (browser memory) whenever it is replaced, closed or the page is left.
+  useEffect(() => {
+    return () => {
+      if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+    };
+  }, [viewerUrl]);
 
   const startSetup = async () => {
     setSettingUp(true);
@@ -126,7 +144,7 @@ export default function Vault() {
       setIsUnlocked(true);
       toast({ title: "Vault unlocked", description: "Access expires in 10 minutes." });
       
-      setTimeout(() => setIsUnlocked(false), 1500);
+      unlockAnimTimer.current = setTimeout(() => setIsUnlocked(false), 1500);
     } catch (err: any) {
       toast({ title: "Incorrect code", description: err?.response?.data?.message, variant: "destructive" });
     } finally { setUnlocking(false); }
@@ -196,7 +214,6 @@ export default function Vault() {
 };
 
   const closeViewer = () => {
-  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
   setViewerUrl(null);
   setViewerContentType(null);
   setViewerError(false);

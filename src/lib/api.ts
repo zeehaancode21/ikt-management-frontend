@@ -119,11 +119,15 @@ api.interceptors.response.use(
       localStorage.removeItem("name");
       localStorage.removeItem("roleName");
 
+      // Send the person to Login (it explains the expired session and brings them back).
+      // Public client pages (/share, /client) are never redirected.
+      const path = window.location.pathname;
       if (
-        !window.location.pathname.includes("/login") &&
-        !window.location.pathname.includes("/rfi")
+        !path.includes("/login") &&
+        !path.startsWith("/share") &&
+        !path.startsWith("/client")
       ) {
-        window.location.href = "/rfi";
+        window.location.replace("/login");
       }
     }
 

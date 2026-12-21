@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, ReactNode } from "react";
 import api from "@/lib/api";
 
 // ✅ Role must match exactly what the backend sends in the login response
@@ -43,12 +43,23 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // Keep state in sync if another tab logs in/out
   useEffect(() => {
-    const sync = () => setState(readState());
+    // Only update when something really changed, so other tabs' unrelated storage writes
+    // don't re-render the whole app.
+    const sync = () =>
+      setState((prev) => {
+        const next = readState();
+        return prev.token === next.token &&
+          prev.role === next.role &&
+          prev.name === next.name &&
+          prev.roleName === next.roleName
+          ? prev
+          : next;
+      });
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
 
-  const login = (token: string, role: Role, name: string, roleName?: string | null) => {
+  const login = useCallback((token: string, role: Role, name: string, roleName?: string | null) => {
     localStorage.setItem("token", token);
     localStorage.setItem("role", role);
     localStorage.setItem("name", name);
@@ -58,17 +69,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       localStorage.removeItem("roleName");
     }
     setState({ token, role, name, roleName: roleName ?? null });
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     localStorage.removeItem("token");
     localStorage.removeItem("role");
     localStorage.removeItem("name");
     localStorage.removeItem("roleName");
     setState({ token: null, role: null, name: null, roleName: null });
-  };
+  }, []);
 
-  const refreshRoleName = async () => {
+  const refreshRoleName = useCallback(async () => {
     if (!localStorage.getItem("token")) return;
     try {
       const { data } = await api.get("/profile/me");
@@ -83,12 +94,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // Non-fatal — the navbar just keeps showing whatever it already has
       // (login-time roleName, or falls back to the system role).
     }
-  };
+  }, []);
 
   const displayRole = state.roleName && state.roleName.trim() !== "" ? state.roleName : state.role;
 
+  // One stable object: components only re-render when the login details really change.
+  const value = useMemo(
+    () => ({ ...state, login, logout, displayRole, refreshRoleName }),
+    [state, login, logout, displayRole, refreshRoleName]
+  );
+
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, displayRole, refreshRoleName }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

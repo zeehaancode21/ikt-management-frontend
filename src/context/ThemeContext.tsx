@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, ReactNode } from 'react';
 import { matchShortcut, shouldIgnore } from '@/lib/shortcuts';
 import { useAuth } from '@/context/AuthContext';
 import { applyThemeColor, isHex, DEFAULT_PRESET_HEX, GLASS_HEX } from '@/lib/themeColor';
@@ -15,8 +15,12 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 function getInitialTheme(): 'light' | 'dark' {
-  const stored = localStorage.getItem('theme');
-  if (stored === 'light' || stored === 'dark') return stored;
+  try {
+    const stored = localStorage.getItem('theme');
+    if (stored === 'light' || stored === 'dark') return stored;
+  } catch {
+    /* storage blocked: fall through to the device setting */
+  }
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -87,7 +91,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     applyThemeColor(storageKey ? accentColor ?? GLASS_HEX : null, theme);
   }, [accentColor, theme, storageKey]);
 
-  const setAccentColor = (hex: string | null) => {
+  const setAccentColor = useCallback((hex: string | null) => {
     const next = hex && isHex(hex) && !isDefaultBlue(hex) ? hex.toLowerCase() : null;
     changeCount.current += 1;
     setAccentState(next);
@@ -100,7 +104,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         /* the cached copy still works on this browser; it is saved again on the next change */
       });
     }, 500);
-  };
+  }, [storageKey]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -110,12 +114,16 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       root.classList.remove('dark');
     }
     root.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      /* storage blocked: theme just won't be remembered */
+    }
   }, [theme]);
 
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
-  };
+  }, []);
 
   // Keyboard shortcut: Ctrl + T (or Ctrl + Alt + T) toggles the theme anywhere in the app.
   // Browsers on Windows/Linux keep plain Ctrl+T for "New tab", so use Ctrl+Alt+T there
@@ -130,8 +138,13 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const value = useMemo(
+    () => ({ theme, toggleTheme, accentColor, setAccentColor }),
+    [theme, toggleTheme, accentColor, setAccentColor]
+  );
+
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, accentColor, setAccentColor }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

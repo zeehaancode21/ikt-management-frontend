@@ -6,7 +6,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { ConfirmHost } from "@/components/ConfirmHost";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { FullSpinner } from "@/components/Spinner";
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { SectionTabs, type SectionTab } from "@/components/SectionTabs";
 import {
   AnimatedReportIcon,
@@ -22,33 +22,60 @@ import {
 } from "@/components/icons/AnimatedSectionTabIcons";
 
 import Login from "./pages/Login";
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const LeavePortal = lazy(() => import("./pages/LeavePortal"));
-const PermissionPortal = lazy(() => import("./pages/PermissionPortal"));
-const WorkProgress = lazy(() => import("./pages/WorkProgress"));
-const WorkReport = lazy(() => import("./pages/WorkReport"));
-const WorkHoursDashboard = lazy(() => import("./pages/WorkHoursDashboard"));
-const AdminConsole = lazy(() => import("./pages/AdminConsole"));
-const SocialHub = lazy(() => import("./pages/SocialHub"));
-const NotFound = lazy(() => import("./pages/NotFound"));
-const Messages = lazy(() => import("./pages/Messages"));
-const DocumentManager = lazy(() => import("./pages/DocumentManager"));
-const OwnerMail = lazy(() => import("./pages/OwnerMail"));
+
+// Loads a page on demand. If the file can't be fetched (typically right after a new version was
+// deployed and the old file name no longer exists), the app reloads ONCE to pick up the new
+// version instead of showing a blank screen. The guard stops any reload loop.
+const CHUNK_RELOAD_KEY = "chunk-reload-once";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      const mod = await factory();
+      try { sessionStorage.removeItem(CHUNK_RELOAD_KEY); } catch { /* ignore */ }
+      return mod;
+    } catch (err) {
+      let alreadyTried = true;
+      try {
+        alreadyTried = sessionStorage.getItem(CHUNK_RELOAD_KEY) === "1";
+        if (!alreadyTried) sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+      } catch { /* storage blocked: do not reload */ }
+      if (!alreadyTried) {
+        window.location.reload();
+        return new Promise<never>(() => { /* page is reloading */ });
+      }
+      throw err;
+    }
+  });
+}
+
+const Dashboard = lazyRetry(() => import("./pages/Dashboard"));
+const LeavePortal = lazyRetry(() => import("./pages/LeavePortal"));
+const PermissionPortal = lazyRetry(() => import("./pages/PermissionPortal"));
+const WorkProgress = lazyRetry(() => import("./pages/WorkProgress"));
+const WorkReport = lazyRetry(() => import("./pages/WorkReport"));
+const WorkHoursDashboard = lazyRetry(() => import("./pages/WorkHoursDashboard"));
+const AdminConsole = lazyRetry(() => import("./pages/AdminConsole"));
+const SocialHub = lazyRetry(() => import("./pages/SocialHub"));
+const NotFound = lazyRetry(() => import("./pages/NotFound"));
+const Messages = lazyRetry(() => import("./pages/Messages"));
+const DocumentManager = lazyRetry(() => import("./pages/DocumentManager"));
+const OwnerMail = lazyRetry(() => import("./pages/OwnerMail"));
 import { WebSocketProvider } from "@/context/WebSocketContext";
 import { NotificationsProvider } from "@/context/NotificationsContext";
-const MyDocuments = lazy(() => import("./pages/MyDocuments"));
-const Vault = lazy(() => import("./pages/Vault"));
-const MyProfile = lazy(() => import("./pages/MyProfile"));
-const WeekendAttendance = lazy(() => import("./pages/WeekendAttendance"));
-const WeekendAttendanceDashboard = lazy(() => import("./pages/WeekendAttendanceDashboard"));
-const EmployeeHub = lazy(() => import("./pages/EmployeeHub"));
-const RFI = lazy(() => import("./pages/RFI"));
+const MyDocuments = lazyRetry(() => import("./pages/MyDocuments"));
+const Vault = lazyRetry(() => import("./pages/Vault"));
+const MyProfile = lazyRetry(() => import("./pages/MyProfile"));
+const WeekendAttendance = lazyRetry(() => import("./pages/WeekendAttendance"));
+const WeekendAttendanceDashboard = lazyRetry(() => import("./pages/WeekendAttendanceDashboard"));
+const EmployeeHub = lazyRetry(() => import("./pages/EmployeeHub"));
+const RFI = lazyRetry(() => import("./pages/RFI"));
 import RequireRfiAccess from "@/components/RequireRfiAccess";
 import RequireProjectsAccess from "@/components/RequireProjectsAccess";
 import { logger } from "@/lib/logger";
-const SharedView = lazy(() => import("./pages/Sharedview"));
-const RfiSharedView = lazy(() => import("./pages/RfiSharedView"));
-const ClientLink = lazy(() => import("./pages/ClientLink"));
+const SharedView = lazyRetry(() => import("./pages/Sharedview"));
+const RfiSharedView = lazyRetry(() => import("./pages/RfiSharedView"));
+const ClientLink = lazyRetry(() => import("./pages/ClientLink"));
 
 // One sidebar entry, several pages: each list below becomes a tab bar shown
 // above its pages. The page URLs (/leave, /permission, /reports,
@@ -83,11 +110,11 @@ const ADMIN_MEDIA_TABS: SectionTab[] = [
 
 // Pages load on demand (the first time someone opens them) instead of all at once.
 // While a page is loading, only the page area shows a spinner; the sidebar and tab bars stay in place.
-function Lazy({ children }: { children: React.ReactNode }) {
+function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<FullSpinner />}>{children}</Suspense>;
 }
 
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
   if (!token) return <Navigate to="/login" replace />;
   return <>{children}</>;
@@ -102,13 +129,13 @@ function AdminMediaLayout() {
   return <SectionTabs tabs={ADMIN_MEDIA_TABS} ariaLabel="Admin and media" />;
 }
 
-function OwnerOnly({ children }: { children: React.ReactNode }) {
+function OwnerOnly({ children }: { children: ReactNode }) {
   const { role } = useAuth();
   if (role !== "OWNER") return <Navigate to="/leave" replace />;
   return <>{children}</>;
 }
 
-function OwnerOrLead({ children }: { children: React.ReactNode }) {
+function OwnerOrLead({ children }: { children: ReactNode }) {
   const { role } = useAuth();
   if (role !== "OWNER" && role !== "LEAD") return <Navigate to="/leave" replace />;
   return <>{children}</>;
@@ -116,7 +143,7 @@ function OwnerOrLead({ children }: { children: React.ReactNode }) {
 
 // Guards the Weekend Attendance Dashboard: owners/admins monitor and manage
 // everyone's weekend attendance, mirroring OwnerOnly/OwnerOrLead above.
-function OwnerOrAdmin({ children }: { children: React.ReactNode }) {
+function OwnerOrAdmin({ children }: { children: ReactNode }) {
   const { role } = useAuth();
   if (role !== "OWNER" && role !== "ADMIN") return <Navigate to="/weekend-attendance" replace />;
   return <>{children}</>;
@@ -127,7 +154,7 @@ function OwnerOrAdmin({ children }: { children: React.ReactNode }) {
 // frontend has no per-user permission concept yet — for anything more than
 // this single exception, add real backend-driven per-user permissions
 // instead of growing this name check.
-function OwnerOrZeeshan({ children }: { children: React.ReactNode }) {
+function OwnerOrZeeshan({ children }: { children: ReactNode }) {
   const { role, name } = useAuth();
   const isZeeshan = (name || "").trim().toLowerCase() === "zeeshan";
   if (role !== "OWNER" && !isZeeshan) return <Navigate to="/leave" replace />;
@@ -136,13 +163,20 @@ function OwnerOrZeeshan({ children }: { children: React.ReactNode }) {
 
 function App() {
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker
-          .register("/sw.js")
-          .catch((err) => logger.error("❌ SW registration failed:", err));
-      });
+    if (!("serviceWorker" in navigator)) return;
+    // Register after the page has finished loading. If that already happened by the time this
+    // runs, register right away (the old code waited for an event that had already fired).
+    const register = () => {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .catch((err) => logger.error("❌ SW registration failed:", err));
+    };
+    if (document.readyState === "complete") {
+      register();
+      return;
     }
+    window.addEventListener("load", register, { once: true });
+    return () => window.removeEventListener("load", register);
   }, []);
 
   return (

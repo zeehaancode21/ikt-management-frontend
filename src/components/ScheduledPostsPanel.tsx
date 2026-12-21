@@ -140,12 +140,13 @@ const ScheduledPostsPanel: React.FC<Props> = ({ token }) => {
     return headers;
   }, [token]);
 
-  const loadPosts = async () => {
+  // `silent` = background refresh: no spinner flash and no error pop-up every minute.
+  const loadPosts = async (silent = false) => {
     if (!token) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`${API_BASE_URL}/social-post/schedule`, { headers: authHeaders });
       const data: ApiEnvelope<ScheduledPost[]> = await res.json();
@@ -155,18 +156,26 @@ const ScheduledPostsPanel: React.FC<Props> = ({ token }) => {
       setPosts(data.data || []);
     } catch (error: any) {
       logger.error('Error loading scheduled posts:', error);
-      toast.error('❌ Failed to load scheduled posts. ' + error.message);
+      if (!silent) toast.error('❌ Failed to load scheduled posts. ' + error.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadPosts();
-    // Refresh periodically so status changes (PENDING -> RUNNING -> COMPLETED/FAILED)
-    // show up without a manual reload.
-    const interval = setInterval(loadPosts, 60000);
-    return () => clearInterval(interval);
+    // Refresh so status changes (PENDING -> RUNNING -> COMPLETED/FAILED) show up without a
+    // manual reload. Only while this tab is visible and online (a hidden tab makes no requests,
+    // which also lets the free server sleep), and once more when the tab comes back.
+    const refreshIfActive = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) loadPosts(true);
+    };
+    const interval = setInterval(refreshIfActive, 60000);
+    document.addEventListener('visibilitychange', refreshIfActive);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshIfActive);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 

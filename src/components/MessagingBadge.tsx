@@ -4,56 +4,7 @@ import { useState, useEffect } from "react";
 import { AnimatedIconBase } from "@/components/icons/AnimatedIconbase";
 import { useTheme } from "@/context/ThemeContext";
 
-export const MessagingBadge = () => {
-  const { counts } = useNotifications();
-  const { theme } = useTheme();
-  const location = useLocation();
-  const isActive = location.pathname.startsWith("/messages");
-  const [animateBounce, setAnimateBounce] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-
-  // Trigger bounce animation when unread count changes
-  useEffect(() => {
-    if (counts.messages > 0) {
-      setAnimateBounce(true);
-      const timer = setTimeout(() => setAnimateBounce(false), 600);
-      return () => clearTimeout(timer);
-    }
-  }, [counts.messages]);
-
-  const unreadCount = counts.messages;
-
-  return (
-    <Link
-      to="/messages"
-      className={`messaging-badge-wrapper header-icon-btn ${isActive ? "active" : ""}`}
-      aria-current={isActive ? "page" : undefined}
-      title={unreadCount > 0 ? `${unreadCount} unread messages (Ctrl+M)` : "Messages (Ctrl+M)"}
-      aria-keyshortcuts="Control+M Control+Alt+M"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-    >
-      <div className="messaging-badge-container">
-        <AnimatedIconBase
-          className={`messaging-icon hdr-icon-art ${theme === "dark" ? "hdr-icon-art-dark" : ""}`}
-          pngSrc="/icons/message.png"
-          animatedSrc="/icons/message.gif"
-          alt="Messages"
-          size="xl"
-          triggerParentHover
-          isParentHovered={isHovered}
-          whiteBackground="auto"
-        />
-        {unreadCount > 0 && (
-          <span
-            className={`messaging-badge-count ${animateBounce ? "animate-bounce" : ""}`}
-          >
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
-      </div>
-
-      <style>{`
+const BADGE_CSS = `
         .messaging-badge-wrapper {
           position: relative;
           text-decoration: none;
@@ -113,14 +64,12 @@ export const MessagingBadge = () => {
         }
 
         @keyframes pulse-badge {
-          0%, 100% {
-            box-shadow: 0 2px 8px rgba(255, 107, 107, 0.4);
-            transform: scale(1);
-          }
-          50% {
-            box-shadow: 0 4px 12px rgba(255, 107, 107, 0.6);
-            transform: scale(1.1);
-          }
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.1); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .messaging-badge-count { animation: none; }
         }
 
         @keyframes bounce-badge {
@@ -146,7 +95,58 @@ export const MessagingBadge = () => {
             right: -4px;
           }
         }
-      `}</style>
+      `;
+
+export const MessagingBadge = () => {
+  const { counts } = useNotifications();
+  const { theme } = useTheme();
+  const location = useLocation();
+  const isActive = location.pathname.startsWith("/messages");
+  const [animateBounce, setAnimateBounce] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+
+  // Trigger bounce animation when unread count changes
+  useEffect(() => {
+    if (counts.messages > 0) {
+      setAnimateBounce(true);
+      const timer = setTimeout(() => setAnimateBounce(false), 600);
+      return () => clearTimeout(timer);
+    }
+  }, [counts.messages]);
+
+  const unreadCount = counts.messages;
+
+  return (
+    <Link
+      to="/messages"
+      className={`messaging-badge-wrapper header-icon-btn ${isActive ? "active" : ""}`}
+      aria-current={isActive ? "page" : undefined}
+      title={unreadCount > 0 ? `${unreadCount} unread messages (Ctrl+M)` : "Messages (Ctrl+M)"}
+      aria-keyshortcuts="Control+M Control+Alt+M"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      <div className="messaging-badge-container">
+        <AnimatedIconBase
+          className={`messaging-icon hdr-icon-art ${theme === "dark" ? "hdr-icon-art-dark" : ""}`}
+          pngSrc="/icons/message.png"
+          animatedSrc="/icons/message.gif"
+          alt="Messages"
+          size="xl"
+          triggerParentHover
+          isParentHovered={isHovered}
+          whiteBackground="auto"
+        />
+        {unreadCount > 0 && (
+          <span
+            className={`messaging-badge-count ${animateBounce ? "animate-bounce" : ""}`}
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+      </div>
+
+      <style>{BADGE_CSS}</style>
     </Link>
   );
 };

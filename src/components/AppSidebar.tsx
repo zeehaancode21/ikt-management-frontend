@@ -6,7 +6,7 @@ import { useRfiAccess } from "@/hooks/useRfiAccess";
 import { useProjectsAccess } from "@/hooks/useModuleAccess";
 import { useNotifications, type NotificationModule } from "@/context/NotificationsContext";
 import { cn } from "@/lib/utils";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ComponentType, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type MouseEvent as ReactMouseEvent } from "react";
 import ChangePasswordModal from "@/components/ChangePasswordModal";
 import { UserAvatar } from "@/components/UserAvatar";
 
@@ -107,6 +107,13 @@ const ADMIN_MEDIA_ENTRY: NavItem = {
   isAnimated: true,
   match: ["/admin", "/social-hub"],
 };
+
+// Single-page entries kept at module level so they are the SAME object on every render
+// (lets the memoised sidebar links skip re-rendering when nothing about them changed).
+const RFI_ENTRY: NavItem = { to: "/rfi", label: "RFI", icon: AnimatedRFIIcon, isAnimated: true, badgeRoutes: ["/rfi"] };
+const MEDIA_HUB_ENTRY: NavItem = { to: "/social-hub", label: "Media Hub", icon: AnimatedMediaHubIcon, isAnimated: true };
+const PROJECTS_ENTRY: NavItem = { to: "/dashboard", label: "Projects", icon: AnimatedDashboardIcon, isAnimated: true };
+const EMPLOYEE_PORTAL_ENTRY: NavItem = { to: "/employee-hub", label: "Employee Portal", icon: AnimatedTeamHubIcon, isAnimated: true };
 
 // ── Company website ───────────────────────────────────────────────────────
 const COMPANY_WEBSITE_URL = "https://www.iktangience.com";
@@ -1442,7 +1449,7 @@ interface SidebarNavLinkProps {
 const DWELL_MS = 2000;
 
 // The line under an item: fills while hovering, then converts into the active bar on selection.
-const DwellLine = ({ active, dwelling }: { active: boolean; dwelling: boolean }) => {
+const DwellLine = memo(({ active, dwelling }: { active: boolean; dwelling: boolean }) => {
   const prevActive = useRef(active);
   const [converting, setConverting] = useState(false);
   useLayoutEffect(() => {
@@ -1463,12 +1470,13 @@ const DwellLine = ({ active, dwelling }: { active: boolean; dwelling: boolean })
       style={{ ["--sb-dwell-ms" as string]: `${DWELL_MS}ms` } as CSSProperties}
     />
   );
-};
+});
+DwellLine.displayName = "DwellLine";
 
 const canHover = () =>
   typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const SidebarNavLink = ({ item, badgeCount, groupActive, isMinimized, index }: SidebarNavLinkProps) => {
+const SidebarNavLink = memo(({ item, badgeCount, groupActive, isMinimized, index }: SidebarNavLinkProps) => {
   const navigate = useNavigate();
   const [isHovered, setIsHovered] = useState(false);
   const [dwelling, setDwelling] = useState(false);
@@ -1563,7 +1571,8 @@ const SidebarNavLink = ({ item, badgeCount, groupActive, isMinimized, index }: S
       }}
     </NavLink>
   );
-};
+});
+SidebarNavLink.displayName = "SidebarNavLink";
 
 // ─── Footer button with animated (gif/png) icon ──────────────────────────
 interface FooterButtonProps {
@@ -1574,7 +1583,7 @@ interface FooterButtonProps {
   danger?: boolean;
 }
 
-const SidebarFooterButton = ({ label, icon: Icon, onClick, isMinimized, danger }: FooterButtonProps) => {
+const SidebarFooterButton = memo(({ label, icon: Icon, onClick, isMinimized, danger }: FooterButtonProps) => {
   const [hovered, setHovered] = useState(false);
   return (
     <button
@@ -1593,7 +1602,21 @@ const SidebarFooterButton = ({ label, icon: Icon, onClick, isMinimized, danger }
       {!isMinimized && <span className="sb-label-in">{label}</span>}
     </button>
   );
-};
+});
+SidebarFooterButton.displayName = "SidebarFooterButton";
+
+// All sidebar CSS joined ONCE (it used to be glued together again on every render).
+// The last block stops endless looping animations for people whose device asks for reduced motion.
+const ALL_SIDEBAR_STYLES =
+  sidebarStyles +
+  minimizedStyles +
+  glassHeaderStyles +
+  fullGlassStyles +
+  `
+  @media (prefers-reduced-motion: reduce) {
+    .sb-aside, .sb-aside *, .sb-aside *::before, .sb-aside *::after { animation-iteration-count: 1 !important; }
+  }
+`;
 
 export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebarProps) => {
   const { name, role, displayRole, refreshRoleName, logout } = useAuth();
@@ -1674,10 +1697,20 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
   const [messageState, setMessageState] = useState<'hidden' | 'visible' | 'hiding'>('hidden');
   const [messageKey, setMessageKey] = useState(0);
   const timeoutRef = useRef<number | null>(null);
+  const hideTimers = useRef<number[]>([]);
+  const later = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      hideTimers.current = hideTimers.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    hideTimers.current.push(id);
+  };
 
   useEffect(() => {
     return () => {
       if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
+      hideTimers.current.forEach((t) => window.clearTimeout(t));
+      hideTimers.current = [];
     };
   }, []);
 
@@ -1714,7 +1747,7 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
 
     timeoutRef.current = window.setTimeout(() => {
       setMessageState('hiding');
-      setTimeout(() => {
+      later(() => {
         setMagicMessage(null);
         setMessageState('hidden');
         setParticles([]);
@@ -1731,21 +1764,23 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
 
     if (messageState === 'visible' || messageState === 'hiding') {
       setMessageState('hiding');
-      setTimeout(() => {
+      later(() => {
         setMagicMessage(null);
         setMessageState('hidden');
         setParticles([]);
-        setTimeout(showNewMessage, 50);
+        later(showNewMessage, 50);
       }, 500);
     } else {
       showNewMessage();
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     logout();
     navigate("/login");
-  };
+  }, [logout, navigate]);
+
+  const openChangePassword = useCallback(() => setShowCP(true), []);
 
   const handleProfileClick = () => {
     navigate("/my-profile");
@@ -1757,16 +1792,13 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
   // RFI and Projects menu items follow Admin Console -> Access Control (backend flags), not user names / roles.
   const { allowed: hasRfiAccess } = useRfiAccess();
   const { allowed: hasProjectsAccess } = useProjectsAccess();
-  const RFI_ENTRY: NavItem = { to: "/rfi", label: "RFI", icon: AnimatedRFIIcon, isAnimated: true, badgeRoutes: ["/rfi"] };
-  const MEDIA_HUB_ENTRY: NavItem = { to: "/social-hub", label: "Media Hub", icon: AnimatedMediaHubIcon, isAnimated: true };
-  const PROJECTS_ENTRY: NavItem = { to: "/dashboard", label: "Projects", icon: AnimatedDashboardIcon, isAnimated: true };
 
-  const navItems: NavItem[] =
+  const navItems: NavItem[] = useMemo(() =>
     role === "OWNER"
       ? [
           ADMIN_MEDIA_ENTRY,
           ...(hasRfiAccess ? [RFI_ENTRY] : []),
-          { to: "/employee-hub", label: "Employee Portal", icon: AnimatedTeamHubIcon, isAnimated: true },
+          EMPLOYEE_PORTAL_ENTRY,
           ...(hasProjectsAccess ? [PROJECTS_ENTRY] : []),
         ]
       : role === "LEAD"
@@ -1783,7 +1815,7 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
           ...(hasProjectsAccess ? [PROJECTS_ENTRY] : []),
           WORK_ATTENDANCE_ENTRY,
           LEAVE_PERMISSION_ENTRY,
-        ];
+        ], [role, isZeeshan, hasRfiAccess, hasProjectsAccess]);
 
   // Phones (upright or tilted): keep the logo + website tile while the whole menu fits
   // with it, and hide it only when the menu would otherwise have to scroll.
@@ -1798,21 +1830,31 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
       if (phone.matches && nav.scrollHeight > nav.clientHeight + 1) aside.classList.add("sb-no-logo");
     };
     fit();
-    const resize = new ResizeObserver(fit); // rotation, browser bars, keyboard
+    // Many small changes at once (hover icons, badges) become ONE measurement per frame.
+    let raf = 0;
+    const fitSoon = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        fit();
+      });
+    };
+    const resize = new ResizeObserver(fitSoon); // rotation, browser bars, keyboard
     resize.observe(aside);
-    const items = new MutationObserver(fit); // menu items that arrive after loading
+    const items = new MutationObserver(fitSoon); // menu items that arrive after loading
     items.observe(nav, { childList: true, subtree: true });
-    window.addEventListener("resize", fit);
+    window.addEventListener("resize", fitSoon);
     return () => {
+      if (raf) window.cancelAnimationFrame(raf);
       resize.disconnect();
       items.disconnect();
-      window.removeEventListener("resize", fit);
+      window.removeEventListener("resize", fitSoon);
     };
   }, [isMinimized]);
 
   return (
     <>
-      <style>{sidebarStyles + minimizedStyles + glassHeaderStyles + fullGlassStyles}</style>
+      <style>{ALL_SIDEBAR_STYLES}</style>
       {showCP && <ChangePasswordModal onClose={() => setShowCP(false)} />}
 
       <aside ref={asideRef} className={`flex h-full w-full min-h-0 shrink-0 flex-col text-sidebar-foreground sb-aside ${isMinimized ? 'sidebar-minimized' : ''}`}>
@@ -2043,7 +2085,7 @@ export const AppSidebar = ({ isMinimized = false, onToggleMinimize }: AppSidebar
             <SidebarFooterButton
               label="Access Reset"
               icon={AnimatedChangePasswordIcon}
-              onClick={() => setShowCP(true)}
+              onClick={openChangePassword}
               isMinimized={isMinimized}
             />
 

@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode, useCallback } from "react";
-import { Client, Message as StompMessage } from "@stomp/stompjs";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, ReactNode, useCallback } from "react";
+import { Client, Message as StompMessage, type StompSubscription } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
 import { useAuth } from "./AuthContext";
 
@@ -16,17 +16,38 @@ interface WebSocketContextValue {
 
 const WebSocketContext = createContext<WebSocketContextValue | undefined>(undefined);
 
+// One wanted subscription. It is kept here so it can be (re)attached every time the socket
+// connects: before the first connection finishes, and again after any reconnect.
+interface Wanted {
+  destination: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  callback: (message: any) => void;
+  sub?: StompSubscription;
+}
+
+const attach = (client: Client, w: Wanted) => {
+  w.sub = client.subscribe(w.destination, (message: StompMessage) => {
+    let body: unknown;
+    try {
+      body = JSON.parse(message.body);
+    } catch {
+      body = message.body;
+    }
+    w.callback(body);
+  });
+};
+
 export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
   const { token, name } = useAuth();
   const clientRef = useRef<Client | null>(null);
+  const wantedRef = useRef<Set<Wanted>>(new Set());
   const [connected, setConnected] = useState(false);
 
-  const connect = useCallback(() => {
+  useEffect(() => {
     if (!token || !name) return;
 
     const client = new Client({
-      webSocketFactory: () =>
-        new SockJS(`${API_BASE_URL}/ws`),
+      webSocketFactory: () => new SockJS(`${API_BASE_URL}/ws`),
       connectHeaders: {
         Authorization: `Bearer ${token}`,
       },
@@ -35,10 +56,19 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
       heartbeatOutgoing: 4000,
       onConnect: () => {
         logger.log("WebSocket connected");
+        // Attach everything that asked for updates earlier (or before a reconnect).
+        wantedRef.current.forEach((w) => attach(client, w));
         setConnected(true);
       },
       onDisconnect: () => {
         logger.log("WebSocket disconnected");
+        setConnected(false);
+      },
+      onWebSocketClose: () => {
+        // The old subscriptions died with the socket; onConnect attaches them again.
+        wantedRef.current.forEach((w) => {
+          w.sub = undefined;
+        });
         setConnected(false);
       },
       onStompError: (frame) => {
@@ -50,35 +80,38 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     clientRef.current = client;
 
     return () => {
-      client.deactivate();
+      wantedRef.current.forEach((w) => {
+        w.sub = undefined;
+      });
+      clientRef.current = null;
+      void client.deactivate();
       setConnected(false);
     };
   }, [token, name]);
 
-  useEffect(() => {
-    const cleanup = connect();
-    return () => {
-      cleanup?.();
-    };
-  }, [connect]);
-
+  // Safe to call at any time: if the socket is not connected yet, the subscription is remembered
+  // and attached the moment it connects (previously it was silently dropped).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const subscribe = useCallback(<T = any,>(destination: string, callback: (message: T) => void) => {
-    if (!clientRef.current || !clientRef.current.connected) {
-      return () => {};
+    const w: Wanted = { destination, callback };
+    wantedRef.current.add(w);
+    const client = clientRef.current;
+    if (client && client.connected) {
+      try {
+        attach(client, w);
+      } catch {
+        /* will be attached on the next connect */
+      }
     }
 
-    const subscription = clientRef.current.subscribe(destination, (message: StompMessage) => {
-      try {
-        const body = JSON.parse(message.body);
-        callback(body as T);
-      } catch {
-        callback(message.body as unknown as T);
-      }
-    });
-
     return () => {
-      subscription.unsubscribe();
+      wantedRef.current.delete(w);
+      try {
+        w.sub?.unsubscribe();
+      } catch {
+        /* socket already closed */
+      }
+      w.sub = undefined;
     };
   }, []);
 
@@ -91,11 +124,12 @@ export const WebSocketProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  return (
-    <WebSocketContext.Provider value={{ connected, subscribe, sendMessage }}>
-      {children}
-    </WebSocketContext.Provider>
+  const value = useMemo(
+    () => ({ connected, subscribe, sendMessage }),
+    [connected, subscribe, sendMessage]
   );
+
+  return <WebSocketContext.Provider value={value}>{children}</WebSocketContext.Provider>;
 };
 
 export const useWebSocket = () => {

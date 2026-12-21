@@ -11,7 +11,7 @@ import { FloatingCalculator } from "./FloatingCalculator";
 import { FloatingNotepad } from "./FloatingNotepad";
 import { HeaderOwnerMailLink } from "./HeaderOwnerMailLink";
 import { HeaderDocumentLink } from "./HeaderDocumentLink";
-import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect, useCallback, memo } from "react";
 import { RefreshCw } from "lucide-react";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { useRfiReplyCheck } from "@/hooks/useRfiReplyCheck";
@@ -21,6 +21,21 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { CommandPalette } from "./CommandPalette";
 import { SessionExpiryBanner } from "./SessionExpiryBanner";
 import { OfflineBanner } from "./OfflineBanner";
+
+// Header pieces take no props, so wrapping them stops them from re-drawing every time this layout
+// re-renders (each page change, sidebar open/close). They still update by themselves whenever their
+// own data (route, theme, login, notifications) changes.
+const MemoSidebar = memo(AppSidebar);
+const MemoNotificationBell = memo(NotificationBell);
+const MemoMessagingBadge = memo(MessagingBadge);
+const MemoHeaderDocumentLink = memo(HeaderDocumentLink);
+const MemoHeaderOwnerMailLink = memo(HeaderOwnerMailLink);
+const MemoFloatingNotepad = memo(FloatingNotepad);
+const MemoFloatingCalculator = memo(FloatingCalculator);
+const MemoCommandPalette = memo(CommandPalette);
+const MemoAppGuide = memo(AppGuide);
+const MemoThemeColorPicker = memo(ThemeColorPicker);
+const MemoThemeToggle = memo(ThemeToggle);
 
 // ─── Display name formatter ────────────────────────────────────────────────
 const displayNameCache = new Map<string, string>();
@@ -77,16 +92,21 @@ export const AppLayout = () => {
   
   // ✨ NEW: Sidebar minimize state (persisted to localStorage)
   const [isMinimized, setIsMinimized] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('sidebar-minimized');
-      return stored ? JSON.parse(stored) : false;
+    try {
+      return localStorage.getItem('sidebar-minimized') === 'true';
+    } catch {
+      return false; // storage blocked or unreadable: start expanded
     }
-    return false;
   });
+  const toggleMinimized = useCallback(() => setIsMinimized((v: boolean) => !v), []);
 
   // Persist minimize state to localStorage
   useEffect(() => {
-    localStorage.setItem('sidebar-minimized', JSON.stringify(isMinimized));
+    try {
+      localStorage.setItem('sidebar-minimized', JSON.stringify(isMinimized));
+    } catch {
+      /* storage blocked: the choice just is not remembered */
+    }
     // Expose minimize state so pages (e.g. RFI form) can adapt their layout.
     document.documentElement.dataset.sidebarMinimized = String(isMinimized);
     return () => {
@@ -124,11 +144,24 @@ export const AppLayout = () => {
         .some((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1);
       if (clipped) btn.classList.add("is-compact");
     };
+    let raf = 0;
+    let gone = false;
+    const fitSoon = () => {
+      if (raf || gone) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        fit();
+      });
+    };
     fit();
-    const observer = new ResizeObserver(fit); // rotation, or header icons appearing
+    const observer = new ResizeObserver(fitSoon); // rotation, or header icons appearing
     observer.observe(title);
-    document.fonts?.ready.then(fit);
-    return () => observer.disconnect();
+    document.fonts?.ready.then(fitSoon);
+    return () => {
+      gone = true;
+      if (raf) window.cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
   }, [user?.name]);
 
   const pageMainRef = useRef<HTMLElement | null>(null);
@@ -153,15 +186,14 @@ export const AppLayout = () => {
 
   // Close sidebar when clicking outside on mobile
   useEffect(() => {
+    if (!sidebarOpen || !isMobile) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (sidebarOpen && isMobile) {
-        const target = e.target as HTMLElement;
-        if (
-          !target.closest(".sidebar-wrapper") &&
-          !target.closest(".mobile-menu-btn")
-        ) {
-          setSidebarOpen(false);
-        }
+      const target = e.target as HTMLElement;
+      if (
+        !target.closest(".sidebar-wrapper") &&
+        !target.closest(".mobile-menu-btn")
+      ) {
+        setSidebarOpen(false);
       }
     };
     document.addEventListener("click", handleClickOutside);
@@ -185,9 +217,9 @@ export const AppLayout = () => {
       <div className={`sidebar-wrapper ${sidebarOpen ? "open" : ""}`}>
         <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />
         <div className={`sidebar-container ${isMinimized ? "minimized" : ""}`}>
-          <AppSidebar 
-            isMinimized={isMinimized} 
-            onToggleMinimize={() => setIsMinimized(!isMinimized)}
+          <MemoSidebar
+            isMinimized={isMinimized}
+            onToggleMinimize={toggleMinimized}
           />
         </div>
       </div>
@@ -220,33 +252,33 @@ export const AppLayout = () => {
             {location.pathname.includes("progress") && (
               <HolidayHover showOnlyBell={true} />
             )}
-            {!isOwner && <NotificationBell />}
+            {!isOwner && <MemoNotificationBell />}
 
             {/* ── DOCUMENT NAVIGATION (relocated from sidebar) ── */}
-            <HeaderDocumentLink />
+            <MemoHeaderDocumentLink />
 
             {/* ── MESSAGING BADGE ── */}
-            <MessagingBadge />
+            <MemoMessagingBadge />
 
             {/* ── OWNER MAIL (opens the /owner-mail page, like Messages and Documents) — OWNER only ── */}
-            {isOwner && <HeaderOwnerMailLink />}
+            {isOwner && <MemoHeaderOwnerMailLink />}
 
             {/* ── NOTEPAD ── */}
-            <FloatingNotepad />
+            <MemoFloatingNotepad />
 
             {/* ── CALCULATOR ── */}
-            <FloatingCalculator />
+            <MemoFloatingCalculator />
             
-            <CommandPalette />
+            <MemoCommandPalette />
 
             {/* ── HOW TO USE THIS APP (the "i" guide, per role) ── */}
-            <AppGuide />
+            <MemoAppGuide />
 
             {/* ── THEME COLOUR (sidebar + accents) ── */}
-            <ThemeColorPicker />
+            <MemoThemeColorPicker />
 
             {/* ── DARK / LIGHT TOGGLE ── */}
-            <ThemeToggle />
+            <MemoThemeToggle />
           </div>
         </header>
 
@@ -959,6 +991,10 @@ export const AppLayout = () => {
         /* The old rule forced every header button/link to 44x44 on mobile,
            which made the icon row wider than the header (theme toggle fell
            off the line). Header icons are now sized explicitly above. */
+
+        @media (prefers-reduced-motion: reduce) {
+          .app-header, .app-header *, .app-header *::before, .app-header *::after { animation-iteration-count: 1 !important; }
+        }
       `}</style>
     </div>
   );
