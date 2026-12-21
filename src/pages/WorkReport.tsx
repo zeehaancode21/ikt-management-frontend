@@ -771,6 +771,8 @@ const animationStyles = `
     [data-work-report-table] .wr-history tr > :nth-child(2):not([colspan]) { padding-left: 8px !important; }
     [data-work-report-table] .wr-history tr > :nth-child(4):not([colspan]) { padding-right: 0 !important; }
     [data-work-report-table] .wr-history tr > :nth-child(5) { padding-left: 1px !important; }
+    /* give the Date column breathing room so it does not touch the left border (phones only) */
+    [data-work-report-table] .wr-history tr > :first-child { padding-left: 12px !important; }
     /* icon-only View / Edit buttons */
     [data-work-report-table] .wr-history td:nth-child(5) button { font-size: 0; width: 30px; padding: 0; gap: 0; }
   }
