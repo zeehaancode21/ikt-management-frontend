@@ -17,6 +17,7 @@ import {
   Coffee,
   Zap,
   TrendingUp,
+  Download,
 } from "lucide-react";
 
 import api, { getErrorMessage } from "@/lib/api";
@@ -25,6 +26,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/Spinner";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -35,6 +37,7 @@ import {
 } from "@/components/ui/table";
 
 import { toast } from "@/hooks/use-toast";
+import { downloadWeekendExcel } from "@/lib/weekendExcel";
 
 /* =========================================================
    TYPES
@@ -430,6 +433,14 @@ export default function WeekendAttendance() {
     }
   };
 
+  const handleExport = async () => {
+    try {
+      await downloadWeekendExcel(history, `my-weekend-attendance-${name}`, { withClientProject: true });
+    } catch {
+      toast({ title: "Export failed", description: "Couldn't create the Excel file. Please try again.", variant: "destructive" });
+    }
+  };
+
   const record = today?.record ?? null;
   const isWeekend = today?.isWeekend ?? false;
   const hasCheckedIn = !!record?.checkInTime;
@@ -640,6 +651,16 @@ export default function WeekendAttendance() {
             <h2 className="text-lg font-bold tracking-tight text-slate-800 dark:text-slate-100">My Weekend Attendance History</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">Every weekend you've checked in and out of, most recent first.</p>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto shrink-0"
+            onClick={handleExport}
+            disabled={historyLoading || !!historyError || history.length === 0}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            Export Excel
+          </Button>
         </div>
 
         {historyLoading ? (

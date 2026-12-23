@@ -16,7 +16,7 @@ import api, { getErrorMessage } from "@/lib/api";
 
 import { PageHeader } from "@/components/PageHeader";
 
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/table";
 
 import { toast } from "@/hooks/use-toast";
+import { downloadWeekendExcel } from "@/lib/weekendExcel";
 
 /* =========================================================
    TYPES
@@ -101,40 +102,11 @@ const fmtTime = (t: string | null) => {
 
 const fmtHours = (h: number | null) => (h === null || h === undefined ? "—" : `${h.toFixed(2)} hrs`);
 
-// Turns filtered records into a CSV file and triggers a browser download —
-// no export functionality exists elsewhere in this app to plug into, so
-// this builds the CSV client-side from data already fetched for the table.
-function downloadCsv(records: WeekendAttendanceRecord[], month: string) {
-  const header = ["Employee", "Date", "Day", "Check In", "Check Out", "Total Hours", "Status"];
-  const rows = records.map((r) => [
-    r.employeeName,
-    r.date,
-    r.dayOfWeek,
-    r.checkInTime ?? "",
-    r.checkOutTime ?? "",
-    r.totalHours !== null ? r.totalHours.toFixed(2) : "",
-    r.status,
-  ]);
-  const csv = [header, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-    .join("\n");
-
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `weekend-attendance-${month || "all"}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 /* =========================================================
    PAGE
 ========================================================= */
 
-export default function WeekendAttendanceDashboard() {
+export default function WeekendAttendanceDashboard({ embedded = false }: { embedded?: boolean }) {
   const [records, setRecords] = useState<WeekendAttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -205,22 +177,28 @@ export default function WeekendAttendanceDashboard() {
     setSearch("");
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (records.length === 0) {
       toast({ title: "Nothing to export", description: "There are no records matching the current filters." });
       return;
     }
-    downloadCsv(records, month);
+    try {
+      await downloadWeekendExcel(records, `weekend-attendance-${month || "all"}`);
+    } catch {
+      toast({ title: "Export failed", description: "Couldn't create the Excel file. Please try again.", variant: "destructive" });
+    }
   };
 
   const totalRecordsShown = records.length;
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl px-0 py-3 sm:px-6 sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
-      <PageHeader
+      {!embedded && (
+<PageHeader
         title="Weekend Attendance Dashboard"
         description="Monitor weekend check-ins, check-outs, and working hours across the team."
       />
+)}
 
       {/* ── Stat cards ─────────────────────────────────────── */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 lg:grid-cols-4">
@@ -301,10 +279,11 @@ export default function WeekendAttendanceDashboard() {
               variant="outline"
               size="sm"
               onClick={handleExport}
+              disabled={loading || !!error}
               className="transition-all duration-200 hover:shadow-sm active:scale-[0.97]"
             >
               <Download className="mr-1.5 h-3.5 w-3.5" />
-              Export CSV
+              Export Excel
             </Button>
             <span className="ml-auto text-xs tabular-nums text-muted-foreground">
               {totalRecordsShown} record{totalRecordsShown === 1 ? "" : "s"}
@@ -317,7 +296,6 @@ export default function WeekendAttendanceDashboard() {
       <Card className="rounded-xl border-border/80 shadow-sm transition-shadow duration-300 hover:shadow-md">
         <CardHeader className="p-4 sm:p-6">
           <CardTitle className="text-lg tracking-tight">Attendance Records</CardTitle>
-          <CardDescription>Weekend check-ins and check-outs matching the filters above.</CardDescription>
         </CardHeader>
         <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
           {loading ? (
