@@ -105,7 +105,7 @@ const TEAM_HUB_TABS: SectionTab[] = [
 // (Admin Console + Media Hub) into one, with a tab bar to switch between them.
 const ADMIN_MEDIA_TABS: SectionTab[] = [
   { to: "/admin", label: "Admin Console", icon: AnimatedAdminConsoleTabIcon, animatedIcon: true, accent: "#14b8a6", accentDark: "#0f766e", glowSoft: "rgba(20,184,166,0.35)", glowStrong: "rgba(20,184,166,0.6)" },
-  { to: "/social-hub", label: "Media Hub", icon: AnimatedMediaHubTabIcon, animatedIcon: true, accent: "#f43f5e", accentDark: "#be123c", glowSoft: "rgba(244,63,94,0.35)", glowStrong: "rgba(244,63,94,0.6)" },
+  { to: "/social-hub", label: "Media Hub", icon: AnimatedMediaHubTabIcon, animatedIcon: true, accent: "#f43f5e", accentDark: "#be123c", glowSoft: "rgba(244,63,94,0.35)", glowStrong: "rgba(244,63,94,0.6)", disabled: true, disabledHint: "Coming soon" },
 ];
 
 // Pages load on demand (the first time someone opens them) instead of all at once.
