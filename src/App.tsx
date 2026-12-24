@@ -8,6 +8,7 @@ import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { FullSpinner } from "@/components/Spinner";
 import { useEffect, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { SectionTabs, type SectionTab } from "@/components/SectionTabs";
+import { CalendarRange } from "lucide-react";
 import {
   AnimatedReportIcon,
   AnimatedLeavePortalIcon,
@@ -52,6 +53,7 @@ function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ defaul
 const Dashboard = lazyRetry(() => import("./pages/Dashboard"));
 const LeavePortal = lazyRetry(() => import("./pages/LeavePortal"));
 const PermissionPortal = lazyRetry(() => import("./pages/PermissionPortal"));
+const AnnualRecord = lazyRetry(() => import("./pages/AnnualRecord"));
 const WorkProgress = lazyRetry(() => import("./pages/WorkProgress"));
 const WorkReport = lazyRetry(() => import("./pages/WorkReport"));
 const WorkHoursDashboard = lazyRetry(() => import("./pages/WorkHoursDashboard"));
@@ -87,6 +89,12 @@ const ClientLink = lazyRetry(() => import("./pages/ClientLink"));
 const LEAVE_PERMISSION_TABS: SectionTab[] = [
   { to: "/leave", label: "Leave Portal", icon: AnimatedLeavePortalIcon, animatedIcon: true, badgeModule: "leave", accent: "#10b981", accentDark: "#047857", glowSoft: "rgba(16,185,129,0.35)", glowStrong: "rgba(16,185,129,0.6)" },
   { to: "/permission", label: "Permission Portal", icon: AnimatedLeaveIcon, animatedIcon: true, badgeModule: "permission", accent: "#f59e0b", accentDark: "#d97706", glowSoft: "rgba(245,158,11,0.35)", glowStrong: "rgba(245,158,11,0.6)" },
+];
+
+// The owner also gets the yearly per-employee record.
+const OWNER_LEAVE_PERMISSION_TABS: SectionTab[] = [
+  ...LEAVE_PERMISSION_TABS,
+  { to: "/leave-annual", label: "Annual Record", icon: CalendarRange, accent: "#6366f1", accentDark: "#4338ca", glowSoft: "rgba(99,102,241,0.35)", glowStrong: "rgba(99,102,241,0.6)" },
 ];
 
 const WORK_ATTENDANCE_TABS: SectionTab[] = [
@@ -127,6 +135,11 @@ function AdminMediaLayout() {
   const { role } = useAuth();
   if (role !== "OWNER") return <Outlet />;
   return <SectionTabs tabs={ADMIN_MEDIA_TABS} ariaLabel="Admin and media" />;
+}
+
+function LeavePermissionLayout() {
+  const { role } = useAuth();
+  return <SectionTabs tabs={role === "OWNER" ? OWNER_LEAVE_PERMISSION_TABS : LEAVE_PERMISSION_TABS} ariaLabel="Leave and permission" />;
 }
 
 function OwnerOnly({ children }: { children: ReactNode }) {
@@ -212,9 +225,10 @@ function App() {
                   <Route path="/rfi" element={<RequireRfiAccess><Lazy><RFI /></Lazy></RequireRfiAccess>} />
                   <Route path="/dashboard" element={<RequireProjectsAccess><Lazy><Dashboard /></Lazy></RequireProjectsAccess>} />
                   <Route path="/progress" element={<Lazy><WorkProgress /></Lazy>} />
-                  <Route element={<SectionTabs tabs={LEAVE_PERMISSION_TABS} ariaLabel="Leave and permission" />}>
+                  <Route element={<LeavePermissionLayout />}>
                     <Route path="/leave" element={<Lazy><LeavePortal /></Lazy>} />
                     <Route path="/permission" element={<Lazy><PermissionPortal /></Lazy>} />
+                    <Route path="/leave-annual" element={<OwnerOnly><Lazy><AnnualRecord /></Lazy></OwnerOnly>} />
                   </Route>
                   <Route element={<SectionTabs tabs={WORK_ATTENDANCE_TABS} ariaLabel="Work and attendance" />}>
                     <Route path="/reports" element={<Lazy><WorkReport /></Lazy>} />

@@ -6,6 +6,7 @@ import { useLocation } from "react-router-dom";
 const TITLES: Array<[string, string]> = [
   ["/leave", "Leave Portal"],
   ["/permission", "Permission Portal"],
+  ["/leave-annual", "Annual Record"],
   ["/reports", "Work Report"],
   ["/weekend-attendance/dashboard", "Weekend Attendance Dashboard"],
   ["/weekend-attendance", "Weekend Entry"],

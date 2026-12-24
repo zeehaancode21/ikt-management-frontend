@@ -86,7 +86,7 @@ const LEAVE_PERMISSION_ENTRY: NavItem = {
   label: "Permission Hub",
   icon: AnimatedQuestionIcon,
   isAnimated: true,
-  match: ["/leave", "/permission"],
+  match: ["/leave", "/permission", "/leave-annual"],
   badgeRoutes: ["/leave", "/permission"],
 };
 
