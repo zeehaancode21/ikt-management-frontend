@@ -36,7 +36,7 @@ import HolidayHover from "@/pages/HolidayHover";
 import { Spinner, FullSpinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RejectReasonModal } from "@/components/RejectReasonModal";
-import { TimingTag, TimingColumn, getLeaveTiming, useNow } from "@/components/RequestTiming";
+import { TimingTag, TimingColumn, RequestStamp, formatStamp, getLeaveTiming, useNow } from "@/components/RequestTiming";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +67,8 @@ interface Leave {
   days: number;
   reason: string;
   status?: string;
+  createdDate?: string | null;
+  changeRequestedDate?: string | null;
   // Populated only while status === "REAPPROVAL_PENDING" — the employee's
   // proposed changes to an already-approved leave. The fields above still
   // hold the original, currently-approved values until an owner accepts it.
@@ -737,6 +739,9 @@ const LeaveCard = ({
             {l.reason}
           </p>
         )}
+        <div className="pl-5">
+          <RequestStamp value={l.createdDate} />
+        </div>
         {l.status?.toUpperCase() === "REJECTED" && l.rejectionReason && (
           <p className="pl-5 text-xs leading-relaxed text-red-600 dark:text-red-400">
             <span className="font-semibold">Rejection reason:</span> {l.rejectionReason}
@@ -775,6 +780,9 @@ const LeaveCard = ({
               {showEmployee ? l.pendingReason : `New reason: ${l.pendingReason}`}
             </p>
           )}
+          <div className="mt-1">
+            <RequestStamp label="Change requested on" value={l.changeRequestedDate} />
+          </div>
           {onCancelReapproval && (
             <Button
               size="sm"
@@ -863,6 +871,8 @@ const leaveSheet = (records: Leave[]) => ({
     { header: "Status", width: 20 },
     { header: "Reason", width: 50 },
     { header: "Owner's note", width: 40 },
+    { header: "Applied on", width: 24 },
+    { header: "Change requested on", width: 24 },
   ],
   rows: [...records]
     .sort((a, b) => a.fromDate.localeCompare(b.fromDate))
@@ -876,6 +886,8 @@ const leaveSheet = (records: Leave[]) => ({
       words(l.status?.toUpperCase()),
       l.reason,
       l.rejectionReason || l.changeRejectionReason,
+      formatStamp(l.createdDate),
+      formatStamp(l.changeRequestedDate),
     ]),
 });
 
@@ -893,6 +905,7 @@ const leaveRow = (l: Leave) => {
     amount: `${formatDays(l.days || 0)} d`,
     status: l.status?.toUpperCase() ?? "",
     reason: l.reason,
+    applied: formatStamp(l.createdDate),
   };
 };
 

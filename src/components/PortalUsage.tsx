@@ -368,6 +368,8 @@ export interface RecordRow {
   amount: string;
   status: string;
   reason?: string;
+  /** Formatted date + time the request was submitted. */
+  applied?: string;
 }
 
 const statusTone = (status: string) =>
@@ -419,6 +421,7 @@ export function Records<T extends { id: string | number }>({
                 <span className="min-w-0">
                   <span className="block truncate">{r.type}</span>
                   {r.reason && <span className="block truncate text-xs text-muted-foreground">{r.reason}</span>}
+                  {r.applied && <span className="block text-[11px] text-muted-foreground">Applied on {r.applied}</span>}
                 </span>
                 <span className="text-right tabular-nums">{r.amount}</span>
                 <span className={`text-xs font-semibold ${statusTone(r.status)}`}>{status}</span>

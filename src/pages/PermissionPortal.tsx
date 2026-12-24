@@ -36,7 +36,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Spinner, FullSpinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RejectReasonModal } from "@/components/RejectReasonModal";
-import { TimingTag, TimingColumn, getPermissionTiming, useNow } from "@/components/RequestTiming";
+import { TimingTag, TimingColumn, RequestStamp, formatStamp, getPermissionTiming, useNow } from "@/components/RequestTiming";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +70,7 @@ interface Permission {
   reason: string;
   status?: string;
   createdDate?: string;
+  changeRequestedDate?: string | null;
   // Populated only while status === "REAPPROVAL_PENDING" — the employee's
   // proposed changes to an already-approved permission request. The fields
   // above still hold the original, currently-approved values until an
@@ -696,6 +697,9 @@ const PermissionCard = ({
             {p.reason}
           </p>
         )}
+        <div className="pl-5">
+          <RequestStamp value={p.createdDate} />
+        </div>
         {p.status?.toUpperCase() === "REJECTED" && p.rejectionReason && (
           <p className="pl-5 text-xs leading-relaxed text-red-600 dark:text-red-400">
             <span className="font-semibold">Rejection reason:</span> {p.rejectionReason}
@@ -727,6 +731,9 @@ const PermissionCard = ({
               {showEmployee ? p.pendingReason : `New reason: ${p.pendingReason}`}
             </p>
           )}
+          <div className="mt-1">
+            <RequestStamp label="Change requested on" value={p.changeRequestedDate} />
+          </div>
           {onCancelReapproval && (
             <Button size="sm" variant="outline" onClick={() => onCancelReapproval(p)} disabled={isCanceling} className="btn-hover-scale mt-2 h-7 text-xs">
               {isCanceling ? <Spinner className="mr-1 h-3 w-3" /> : null}
@@ -854,6 +861,8 @@ const permissionSheet = (records: Permission[]) => ({
     { header: "Status", width: 20 },
     { header: "Reason", width: 50 },
     { header: "Owner's note", width: 40 },
+    { header: "Applied on", width: 24 },
+    { header: "Change requested on", width: 24 },
   ],
   rows: [...records]
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -867,6 +876,8 @@ const permissionSheet = (records: Permission[]) => ({
       words(p.status?.toUpperCase()),
       p.reason,
       p.rejectionReason || p.changeRejectionReason,
+      formatStamp(p.createdDate),
+      formatStamp(p.changeRequestedDate),
     ]),
 });
 
@@ -880,6 +891,7 @@ const permissionRow = (p: Permission) => ({
   amount: `${formatHours(p.hours ?? 0)} h`,
   status: p.status?.toUpperCase() ?? "",
   reason: p.reason,
+  applied: formatStamp(p.createdDate),
 });
 
 /* =========================================================

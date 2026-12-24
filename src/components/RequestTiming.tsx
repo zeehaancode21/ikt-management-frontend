@@ -235,3 +235,23 @@ export const TimingColumn = ({
     </div>
   );
 };
+
+/* ─── Submitted date + time ────────────────────────────────
+   The server stores UTC. A value without a zone is treated as UTC too,
+   so it never shows the raw server clock. */
+export const formatStamp = (iso?: string | null): string => {
+  if (!iso) return "";
+  const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? "" : format(d, "dd MMM yyyy, h:mm a");
+};
+
+export const RequestStamp = ({ label = "Applied on", value }: { label?: string; value?: string | null }) => {
+  const text = formatStamp(value);
+  if (!text) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <CalendarClock className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+      {label} <span className="font-semibold">{text}</span>
+    </p>
+  );
+};
