@@ -1,5 +1,9 @@
-import { useEffect, useState, useRef, FormEvent, useCallback, useId } from "react";
+import { RangeFilter, Segmented as StatusTabs, StaffUsageList, UsageMeter, ViewToggle, useViewPrefs, Records, RecordsSwitch, useRecordsView, type Layout, type Period } from "@/components/PortalUsage";
+import { ExcelActions } from "@/components/ExcelActions";
+import { Eye } from "lucide-react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { UsageAnalyticsChart } from "@/components/UsageAnalyticsChart";
+import { useEffect, useState, useRef, FormEvent, useCallback, useId } from "react";
 import { format } from "date-fns";
 import { useNotifications } from "@/context/NotificationsContext";
 import {
@@ -12,7 +16,6 @@ import {
   Users,
   UsersRound,
   ClipboardPenLine,
-  Eye,
   CalendarX2,
   CalendarSearch,
   CalendarRange,
@@ -32,7 +35,6 @@ import { ClockTimePicker } from "@/components/ClockTimePicker";
 import { PageHeader } from "@/components/PageHeader";
 import { Spinner, FullSpinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
-import { UsageAnalyticsChart } from "@/components/UsageAnalyticsChart";
 import { RejectReasonModal } from "@/components/RejectReasonModal";
 import { TimingTag, TimingColumn, getPermissionTiming, useNow } from "@/components/RequestTiming";
 
@@ -159,11 +161,13 @@ const PERMISSION_TYPE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
+// One colour per type. Blue / indigo / sky are avoided on purpose: the theme colour
+// picker (themeBrand.ts) repaints those, which made several types look the same.
 const PERMISSION_TYPE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  PERSONAL: { bg: "bg-blue-50 dark:bg-blue-950/40", text: "text-blue-700 dark:text-blue-300", border: "border-blue-200 dark:border-blue-800" },
-  MEDICAL: { bg: "bg-red-50 dark:bg-red-950/40", text: "text-red-700 dark:text-red-300", border: "border-red-200 dark:border-red-800" },
-  OFFICIAL: { bg: "bg-indigo-50 dark:bg-indigo-950/40", text: "text-indigo-700 dark:text-indigo-300", border: "border-indigo-200 dark:border-indigo-800" },
-  EMERGENCY: { bg: "bg-orange-50 dark:bg-orange-950/40", text: "text-orange-700 dark:text-orange-300", border: "border-orange-200 dark:border-orange-800" },
+  PERSONAL: { bg: "bg-violet-50 dark:bg-violet-950/40", text: "text-violet-700 dark:text-violet-300", border: "border-violet-200 dark:border-violet-800" },
+  MEDICAL: { bg: "bg-emerald-50 dark:bg-emerald-950/40", text: "text-emerald-700 dark:text-emerald-300", border: "border-emerald-200 dark:border-emerald-800" },
+  OFFICIAL: { bg: "bg-cyan-50 dark:bg-cyan-950/40", text: "text-cyan-700 dark:text-cyan-300", border: "border-cyan-200 dark:border-cyan-800" },
+  EMERGENCY: { bg: "bg-red-50 dark:bg-red-950/40", text: "text-red-700 dark:text-red-300", border: "border-red-200 dark:border-red-800" },
   OTHER: { bg: "bg-slate-100 dark:bg-slate-800/60", text: "text-slate-600 dark:text-slate-300", border: "border-slate-200 dark:border-slate-700" },
 };
 
@@ -213,10 +217,10 @@ const previewHours = (start: string, end: string): number | null => {
 
 // Option cards for the "Permission type" step of the Apply form.
 const PERMISSION_CHOICES: Choice[] = [
-  { value: "PERSONAL", label: "Personal", icon: User, tone: "#6366f1" },
-  { value: "MEDICAL", label: "Medical", icon: Stethoscope, tone: "#ef4444" },
-  { value: "OFFICIAL", label: "Official", icon: Briefcase, tone: "#0ea5e9" },
-  { value: "EMERGENCY", label: "Emergency", icon: AlertTriangle, tone: "#f97316" },
+  { value: "PERSONAL", label: "Personal", icon: User, tone: "#8b5cf6" },
+  { value: "MEDICAL", label: "Medical", icon: Stethoscope, tone: "#10b981" },
+  { value: "OFFICIAL", label: "Official", icon: Briefcase, tone: "#06b6d4" },
+  { value: "EMERGENCY", label: "Emergency", icon: AlertTriangle, tone: "#ef4444" },
   { value: "OTHER", label: "Other", icon: MoreHorizontal, tone: "#64748b" },
 ];
 
@@ -339,72 +343,33 @@ const QuotaSummary = ({
   /** Employee view: hide remaining-hours and the "/ 2h" and "/ 12 requests" limit figures. */
   hideLimits?: boolean;
 }) => {
-  const monthPct = Math.min((quota.hoursUsedThisMonth / (quota.maxHoursPerMonth || 1)) * 100, 100);
   const hasSurplus = quota.surplusHoursThisMonth > 0;
+  const surplusNote = hasSurplus
+    ? `${formatHours(quota.approvedHoursThisMonth)}h of approved permission this month is recorded as ${
+        quota.surplusLeaveDays >= 1 ? "1 day" : "half a day"
+      } of leave (see Leave Portal).${
+        quota.surplusLeaveDays < 1
+          ? ` It becomes a full day at ${formatHours(quota.fullDayThresholdHours)}h.`
+          : ""
+      }`
+    : `Max ${formatHours(quota.maxHoursPerDay)}h/day`;
 
   return (
-    <div
-      role="status"
-      className={`pfx-quota rounded-lg border px-4 py-2 ${
-        hasSurplus
-          ? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
-          : "border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30"
+    <UsageMeter
+      title={label || "Permission this month"}
+      value={
+        hideLimits
+          ? `${formatHours(quota.hoursUsedThisMonth)} h`
+          : `${formatHours(quota.hoursUsedThisMonth)} / ${formatHours(quota.maxHoursPerMonth)} h`
+      }
+      used={quota.hoursUsedThisMonth}
+      limit={hideLimits ? undefined : quota.maxHoursPerMonth}
+      tone={hasSurplus ? "warn" : "ok"}
+      status={`${quota.requestsUsedThisMonth}${hideLimits ? "" : ` / ${quota.maxRequestsPerMonth}`} request${
+        quota.requestsUsedThisMonth !== 1 ? "s" : ""
       }`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`text-sm font-bold ${hasSurplus ? "text-amber-700 dark:text-amber-400" : "text-green-700 dark:text-green-400"}`}>
-            <span aria-hidden="true">{hasSurplus ? "⚠" : "✓"}</span>{" "}
-            {hasSurplus ? "Free monthly permission hours used up" : `${label || "Permission quota"} on track`}
-          </p>
-          <p className={`mt-0.5 text-xs ${hasSurplus ? "text-amber-600 dark:text-amber-400/80" : "text-green-600 dark:text-green-400/80"}`}>
-            {hideLimits ? (
-              <>
-                {formatHours(quota.hoursUsedThisMonth)} free hrs used this month · {quota.requestsUsedThisMonth} request
-                {quota.requestsUsedThisMonth !== 1 ? "s" : ""} made
-              </>
-            ) : (
-              <>
-                {formatHours(quota.hoursUsedThisMonth)} / {formatHours(quota.maxHoursPerMonth)} free hrs used this month ·{" "}
-                {quota.requestsUsedThisMonth} / {quota.maxRequestsPerMonth} requests used
-              </>
-            )}
-          </p>
-          <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">
-            {hideLimits
-              ? `Max ${formatHours(quota.maxHoursPerDay)}h/day`
-              : `Max ${formatHours(quota.maxHoursPerDay)}h/day · ${formatHours(quota.maxHoursPerMonth)}h free/month · ${quota.maxRequestsPerMonth} requests/month`}
-          </p>
-          {hasSurplus && (
-            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-              {quota.surplusLeaveDays >= 1 ? "Full-Day Permission" : "Half-Day Permission"}:{" "}
-              {formatHours(quota.approvedHoursThisMonth)}h of approved permission this month has been auto-recorded as{" "}
-              {quota.surplusLeaveDays >= 1 ? "1 day" : "half a day"} of leave (see Leave Portal)
-              {quota.surplusLeaveDays < 1
-                ? ` — it becomes Full-Day Permission at ${formatHours(quota.fullDayThresholdHours)}h/month of approved hours.`
-                : "."}
-            </p>
-          )}
-        </div>
-        {hideLimits ? (
-          hasSurplus || quota.hoursRemainingThisMonth <= 0 ? (
-            <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Free hours used up</span>
-          ) : null
-        ) : (
-          <div className="flex w-full flex-col items-end gap-1 sm:w-auto">
-            <span className={`text-xs font-semibold ${hasSurplus ? "text-amber-700 dark:text-amber-400" : "text-green-700 dark:text-green-400"}`}>
-              {quota.hoursRemainingThisMonth > 0 ? `${formatHours(quota.hoursRemainingThisMonth)}h free remaining` : "Free hours used up"}
-            </span>
-            <div className="h-2 w-full overflow-hidden rounded-full border border-white/40 bg-white/60 dark:border-white/10 dark:bg-black/30 sm:w-28">
-              <div
-                className={`h-full rounded-full transition-all duration-700 ${hasSurplus ? "bg-amber-500" : "bg-green-500"}`}
-                style={{ width: `${monthPct}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      note={surplusNote}
+    />
   );
 };
 
@@ -467,6 +432,14 @@ const STAFF_CSS = `
   .stf-more > div { overflow: hidden; min-height: 0; }
   .stf-row:hover .stf-chip, .stf-row:focus-visible .stf-chip, .stf-row[data-open="true"] .stf-chip { animation: stf-peek .4s cubic-bezier(.2,.9,.25,1) backwards; animation-delay: calc(var(--k, 0) * 60ms + 80ms); }
 
+  /* tile layout: the same records as cards, details always open */
+  .stf-list.stf-tiles { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); align-items: start; }
+  .stf-tiles .stf-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .stf-tiles .stf-row .stf-bar { grid-column: 1 / -1; grid-row: 2; }
+  .stf-tiles .stf-more { grid-template-rows: 1fr; margin-top: 0; }
+  .stf-tiles .stf-chip + .stf-chip { margin-top: 0; }
+  .stf-tiles .stf-more > div > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stf-list.stf-tiles:hover .stf-row:not(:hover) { opacity: 1; filter: none; transform: none; }
   @media (max-width: 720px) {
     .stf-row { grid-template-columns: minmax(0, 1fr) auto; }
     .stf-row .stf-bar { grid-column: 1 / -1; }
@@ -477,10 +450,12 @@ const STAFF_CSS = `
   }
 `;
 
-const EmployeeSummaryTable = ({
+const DetailStaffTable = ({
   summaries,
   onView,
+  layout,
 }: {
+  layout: Layout;
   summaries: EmployeeQuotaSummary[];
   onView: (employeeName: string) => void;
 }) => {
@@ -497,14 +472,14 @@ const EmployeeSummaryTable = ({
     <div>
       <style>{STAFF_CSS}</style>
 
-      <div className="mb-2 hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto_auto] gap-4 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+      <div className={layout === "tile" ? "hidden" : "mb-2 hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto_auto] gap-4 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid"}>
         <span>Employee</span>
         <span>Hours used</span>
         <span className="w-[104px]">Status</span>
         <span className="w-[76px] text-right">Action</span>
       </div>
 
-      <ul className="stf-list" role="list" aria-label="Permission hours used and remaining for every employee this month">
+      <ul className={layout === "tile" ? "stf-list stf-tiles" : "stf-list"} role="list" aria-label="Permission hours used and remaining for every employee this month">
         {summaries.map(({ employeeName, quota }, i) => {
           const hasSurplus = quota.surplusLeaveDays > 0;
           const isTight = quota.hoursRemainingThisMonth <= 0 || quota.requestsRemainingThisMonth <= 0;
@@ -612,6 +587,33 @@ const EmployeeSummaryTable = ({
     </div>
   );
 };
+
+const EmployeeSummaryTable = ({
+  summaries,
+  onView,
+}: {
+  summaries: EmployeeQuotaSummary[];
+  onView: (employeeName: string) => void;
+}) => (
+  <StaffUsageList
+    caption="Permission hours this month. Select a person to see their history."
+    onView={onView}
+    rows={summaries.map(({ employeeName, quota }) => {
+      const surplus = quota.surplusLeaveDays > 0;
+      const tight = quota.hoursRemainingThisMonth <= 0 || quota.requestsRemainingThisMonth <= 0;
+      return {
+        name: employeeName,
+        used: quota.hoursUsedThisMonth,
+        limit: quota.maxHoursPerMonth,
+        value: `${formatHours(quota.hoursUsedThisMonth)} / ${formatHours(quota.maxHoursPerMonth)} h`,
+        tone: surplus ? "over" : tight ? "warn" : "ok",
+        status: surplus
+          ? `${quota.surplusLeaveDays >= 1 ? "Full-day" : "Half-day"} leave added`
+          : tight ? "Limit reached" : `${formatHours(quota.hoursRemainingThisMonth)} h left`,
+      };
+    })}
+  />
+);
 
 /* =========================================================
    PERMISSION CARD
@@ -836,6 +838,50 @@ if (typeof document !== "undefined") {
   }
 }
 
+// Excel sheet of whatever the filter is currently showing.
+const words = (value?: string | null) =>
+  value ? value.charAt(0) + value.slice(1).toLowerCase().replace(/_/g, " ") : "";
+
+const permissionSheet = (records: Permission[]) => ({
+  sheetName: "Permission",
+  columns: [
+    { header: "Employee", width: 22 },
+    { header: "Date", width: 14, type: "date" as const },
+    { header: "From", width: 9 },
+    { header: "To", width: 9 },
+    { header: "Permission type", width: 18 },
+    { header: "Hours", width: 8, type: "number" as const },
+    { header: "Status", width: 20 },
+    { header: "Reason", width: 50 },
+    { header: "Owner's note", width: 40 },
+  ],
+  rows: [...records]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((p) => [
+      p.employeeName,
+      p.date,
+      p.startTime?.slice(0, 5),
+      p.endTime?.slice(0, 5),
+      PERMISSION_TYPE_LABELS[p.permissionType] ?? words(p.permissionType),
+      p.hours ?? 0,
+      words(p.status?.toUpperCase()),
+      p.reason,
+      p.rejectionReason || p.changeRejectionReason,
+    ]),
+});
+
+// One line of the compact list view.
+const permissionRow = (p: Permission) => ({
+  date: format(new Date(`${p.date.slice(0, 10)}T00:00:00`), "dd MMM yyyy"),
+  type: [
+    PERMISSION_TYPE_LABELS[p.permissionType ?? ""] ?? "Permission",
+    p.startTime && p.endTime ? `${p.startTime.slice(0, 5)}–${p.endTime.slice(0, 5)}` : "",
+  ].filter(Boolean).join(" · "),
+  amount: `${formatHours(p.hours ?? 0)} h`,
+  status: p.status?.toUpperCase() ?? "",
+  reason: p.reason,
+});
+
 /* =========================================================
    EMPLOYEE VIEW
 ========================================================= */
@@ -865,6 +911,10 @@ const EmployeeView = () => {
   const [historyViewMode, setHistoryViewMode] = useState<"filter" | "all">("filter");
   // "yyyy-MM", defaults to the current month
   const [historyMonth, setHistoryMonth] = useState<string>(() => format(new Date(), "yyyy-MM"));
+  const view = useViewPrefs("permission");
+  const [recordsMode, setRecordsMode] = useRecordsView("permission");
+  const [historyPeriod, setHistoryPeriod] = useState<Period>("month");
+  const [historyYear, setHistoryYear] = useState<string>(() => format(new Date(), "yyyy"));
 
   const [quota, setQuota] = useState<Quota>(DEFAULT_QUOTA);
 
@@ -1070,7 +1120,11 @@ const EmployeeView = () => {
   };
 
   // ── Permissions scoped to the selected month (or every permission, in "all" view mode) ──
-  const monthFilteredPermissions = historyViewMode === "all" ? permissions : permissions.filter((p) => p.date?.slice(0, 7) === historyMonth);
+  // "yyyy-MM" or "yyyy": record dates are matched by this prefix.
+  const historyKey = historyPeriod === "month" ? historyMonth : historyYear;
+  const historyLabel =
+    historyPeriod === "month" && historyMonth ? format(new Date(`${historyMonth}-01`), "MMMM yyyy") : historyKey;
+  const monthFilteredPermissions = historyViewMode === "all" ? permissions : permissions.filter((p) => p.date?.startsWith(historyKey));
 
   // ── Counts for tab badges ──────────────────────────────────────────────
   const pendingCount = monthFilteredPermissions.filter((p) => p.status?.toUpperCase() === "PENDING").length;
@@ -1350,66 +1404,33 @@ const EmployeeView = () => {
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span>
                 {monthFilteredPermissions.length} request{monthFilteredPermissions.length !== 1 ? "s" : ""}
-                {historyViewMode === "filter" ? ` in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}` : ""}
+                {historyViewMode === "filter" ? ` in ${historyLabel}` : ""}
               </span>
-              {pendingCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-                  {pendingCount} Pending Request{pendingCount !== 1 ? "s" : ""}
-                </span>
-              )}
-              {approvedCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  {approvedCount} Approved Request{approvedCount !== 1 ? "s" : ""}
-                </span>
-              )}
-              {rejectedCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-400">
-                  {rejectedCount} Rejected Request{rejectedCount !== 1 ? "s" : ""}
-                </span>
-              )}
-              {reapprovalCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-                  {reapprovalCount} Reapproval Pending
-                </span>
-              )}
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            {/* All / Filter toggle — "All" drops the month picker and the
-                Pending/All/Approved/Rejected tabs below and groups every
-                permission request into status sections instead. "Filter"
-                (default) keeps the month-scoped single-tab view, defaulting
-                to the current month. */}
-            <div className="space-y-1.5">
-              <Label className="text-xs">View</Label>
-              <div role="tablist" aria-label="Show all records or filter by month/status" className="inline-flex gap-1 rounded-lg border border-border bg-muted/40 p-1">
-                <TabButton active={historyViewMode === "all"} onClick={() => setHistoryViewMode("all")} label="All" controls={historyPanelId} />
-                <TabButton active={historyViewMode === "filter"} onClick={() => setHistoryViewMode("filter")} label="Filter" controls={historyPanelId} />
-              </div>
-            </div>
-
-            {historyViewMode === "filter" && (
-              <div className="w-full max-w-[180px] space-y-1.5">
-                <Label htmlFor="employee-history-month" className="text-xs">Month</Label>
-                <Input
-                  id="employee-history-month"
-                  type="month"
-                  value={historyMonth}
-                  onChange={(e) => setHistoryMonth(e.target.value)}
-                  className="h-9"
-                />
-              </div>
-            )}
-          </div>
-
+          <RangeFilter
+            showAll={historyViewMode === "all"}
+            onShowAll={() => setHistoryViewMode("all")}
+            period={historyPeriod}
+            onPeriodChange={(p) => { setHistoryPeriod(p); setHistoryViewMode("filter"); }}
+            month={historyMonth}
+            onMonthChange={setHistoryMonth}
+            year={historyYear}
+            onYearChange={setHistoryYear}
+          />
           {historyViewMode === "filter" && (
-            <div role="tablist" aria-label="Filter permission history" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:inline-flex sm:w-full sm:flex-wrap">
-              <TabButton active={historyTab === "pending"} onClick={() => setHistoryTab("pending")} icon={CalendarClock} label="Pending" count={pendingCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "all"} onClick={() => setHistoryTab("all")} icon={CalendarRange} label="All" count={allCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "approved"} onClick={() => setHistoryTab("approved")} icon={CalendarCheck2} label="Approved" count={approvedCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "rejected"} onClick={() => setHistoryTab("rejected")} icon={CalendarX2} label="Rejected" count={rejectedCount} controls={historyPanelId} />
-            </div>
+            <StatusTabs
+              label="Status"
+              value={historyTab}
+              onChange={setHistoryTab}
+              options={[
+                { value: "all", label: "All", count: allCount },
+                { value: "pending", label: "Pending", count: pendingCount },
+                { value: "approved", label: "Approved", count: approvedCount },
+                { value: "rejected", label: "Rejected", count: rejectedCount },
+              ]}
+            />
           )}
         </div>
 
@@ -1417,6 +1438,15 @@ const EmployeeView = () => {
             and only the list of permission cards scrolls internally once it
             grows past a viewport-relative max height. */}
         <div id={historyPanelId} role="tabpanel" className="p-4 sm:p-6">
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+            {!loading && !error && (
+              <ExcelActions
+                {...permissionSheet(historyViewMode === "all" ? monthFilteredPermissions : sortedPermissions)}
+                fileName={`Permission - ${historyViewMode === "all" ? "All records" : historyLabel}`}
+              />
+            )}
+            <RecordsSwitch mode={recordsMode} onChange={setRecordsMode} />
+          </div>
           <div className="custom-scrollbar pfx-scroll max-h-[65vh] overflow-y-auto">
             {loading ? (
               <div className="flex justify-center py-8">
@@ -1438,11 +1468,14 @@ const EmployeeView = () => {
                           {group.items.length}
                         </span>
                       </div>
-                      <div className="space-y-3">
-                        {group.items.map((p) => (
+                      <Records
+                        mode={recordsMode}
+                        items={group.items}
+                        row={permissionRow}
+                        card={(p) => (
                           <PermissionCard key={p.id} p={p} onRequestChange={openReapproval} onCancelReapproval={cancelReapproval} cancelingId={cancelingId} />
-                        ))}
-                      </div>
+                        )}
+                      />
                     </div>
                   ))}
                 </div>
@@ -1451,20 +1484,23 @@ const EmployeeView = () => {
               <EmptyState
                 message={
                   historyTab === "pending"
-                    ? `No pending permission requests in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No pending permission requests in ${historyLabel}.`
                     : historyTab === "all"
-                    ? `No permission requests in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No permission requests in ${historyLabel}.`
                     : historyTab === "approved"
-                    ? `No approved permissions in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
-                    : `No rejected permissions in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No approved permissions in ${historyLabel}.`
+                    : `No rejected permissions in ${historyLabel}.`
                 }
               />
             ) : (
-              <div className="space-y-3">
-                {sortedPermissions.map((p) => (
+              <Records
+                mode={recordsMode}
+                items={sortedPermissions}
+                row={permissionRow}
+                card={(p) => (
                   <PermissionCard key={p.id} p={p} onRequestChange={openReapproval} onCancelReapproval={cancelReapproval} cancelingId={cancelingId} />
-                ))}
-              </div>
+                )}
+              />
             )}
           </div>
         </div>
@@ -1624,6 +1660,10 @@ const OwnerView = () => {
   // so an owner can see how many requests were approved/rejected/pending for
   // this employee in a specific month.
   const [empMonth, setEmpMonth] = useState<string>(() => format(new Date(), "yyyy-MM"));
+  const view = useViewPrefs("permission");
+  const [recordsMode, setRecordsMode] = useRecordsView("permission");
+  const [empPeriod, setEmpPeriod] = useState<Period>("month");
+  const [empYear, setEmpYear] = useState<string>(() => format(new Date(), "yyyy"));
   const [empMonthCounts, setEmpMonthCounts] = useState<{ approved: number; rejected: number; pending: number; approvedHours: number } | null>(null);
   const [empMonthLoading, setEmpMonthLoading] = useState(false);
 
@@ -1810,10 +1850,23 @@ const OwnerView = () => {
     if (ok) setRejectTarget(null);
   };
 
+  // Month counts come from the server; year counts are worked out from the full history.
+  const empKey = empPeriod === "month" ? empMonth : empYear;
+  const yearRecords = empPermissions.filter((r) => r.date?.startsWith(empYear));
+  const yearApproved = yearRecords.filter((r) => r.status?.toUpperCase() === "APPROVED");
+  const yearCounts = {
+    approved: yearApproved.length,
+    rejected: yearRecords.filter((r) => r.status?.toUpperCase() === "REJECTED").length,
+    pending: yearRecords.filter((r) => r.status?.toUpperCase() === "PENDING" || r.status?.toUpperCase() === "REAPPROVAL_PENDING").length,
+    approvedHours: yearApproved.reduce((total, r) => total + (r.hours || 0), 0),
+  };
+  const periodCounts = empPeriod === "month" ? empMonthCounts : yearCounts;
+  const periodLoading = empPeriod === "month" && empMonthLoading;
+
   // In "all" view mode every filter is dropped, so the month restriction
   // below is skipped and every permission request for the employee is shown.
   const empMonthFiltered = [...empPermissions]
-    .filter((p) => empViewMode === "all" || p.date?.slice(0, 7) === empMonth)
+    .filter((p) => empViewMode === "all" || p.date?.startsWith(empKey))
     .sort((a, b) => {
       try {
         return new Date(b.date).getTime() - new Date(a.date).getTime();
@@ -1843,24 +1896,13 @@ const OwnerView = () => {
   return (
     <section className="card-hover overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-4 sm:px-6">
-        <div>
-          <h2 className="text-base font-semibold leading-tight">Permission management</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {ownerTab === "pending"
-              ? `${permissions.length} pending request${permissions.length !== 1 ? "s" : ""}`
-              : ownerTab === "summary"
-              ? "Permission hours used and remaining for every employee this month"
-              : selectedEmployee
-              ? `Showing permission history for ${selectedEmployee}`
-              : "Select an employee to view their permission history"}
-          </p>
-        </div>
 
         <div role="tablist" aria-label="Permission management sections" className="inline-flex w-full items-center gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:w-auto">
           <TabButton active={ownerTab === "pending"} onClick={() => setOwnerTab("pending")} label="Due" count={permissions.length} controls={ownerPanelId} />
           <TabButton active={ownerTab === "summary"} onClick={() => setOwnerTab("summary")} icon={UsersRound} label="Staff" controls={ownerPanelId} />
           <TabButton active={ownerTab === "employee"} onClick={() => setOwnerTab("employee")} icon={ClipboardPenLine} label="Tracking" controls={ownerPanelId} />
         </div>
+        {ownerTab !== "pending" && <ViewToggle view={view} withLayout={ownerTab === "summary"} />}
       </div>
 
       <div id={ownerPanelId} role="tabpanel" className="p-4 sm:p-6">
@@ -1897,7 +1939,13 @@ const OwnerView = () => {
             ) : summaries.length === 0 ? (
               <EmptyState icon={Users} message="No employees found." />
             ) : (
-              <EmployeeSummaryTable summaries={summaries} onView={viewEmployeeFromSummary} />
+              <>
+                {view.detail ? (
+                  <DetailStaffTable summaries={summaries} onView={viewEmployeeFromSummary} layout={view.layout} />
+                ) : (
+                  <EmployeeSummaryTable summaries={summaries} onView={viewEmployeeFromSummary} />
+                )}
+              </>
             )}
           </>
         )}
@@ -1905,7 +1953,8 @@ const OwnerView = () => {
         {/* ══ EMPLOYEE HISTORY TAB ══ */}
         {ownerTab === "employee" && (
           <div className="space-y-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
               <div className="w-full max-w-xs space-y-2">
                 <Label htmlFor="perm-owner-employee-select">Select employee</Label>
                 <Select value={selectedEmployee} onValueChange={handleEmployeeSelect} disabled={namesLoading}>
@@ -1921,28 +1970,31 @@ const OwnerView = () => {
                   </SelectContent>
                 </Select>
               </div>
-
-              {/* All / Filter toggle — "All" drops the month picker and just
-                  shows every permission request for the employee (still
-                  narrowable by the same Pending/All/Approved/Rejected toggle
-                  below). "Filter" (default) keeps the month-scoped view,
-                  defaulting to the current month. */}
-              <div className="space-y-2">
-                <Label>View</Label>
-                <div role="tablist" aria-label="Show all records or filter by month/status" className="inline-flex gap-1 rounded-lg border border-border bg-muted/40 p-1">
-                  <TabButton active={empViewMode === "all"} onClick={() => setEmpViewMode("all")} label="All" controls={ownerPanelId} />
-                  <TabButton active={empViewMode === "filter"} onClick={() => setEmpViewMode("filter")} label="Filter" controls={ownerPanelId} />
-                </div>
+                <RangeFilter
+                  showAll={empViewMode === "all"}
+                  onShowAll={() => setEmpViewMode("all")}
+                  period={empPeriod}
+                  onPeriodChange={(p) => { setEmpPeriod(p); setEmpViewMode("filter"); }}
+                  month={empMonth}
+                  onMonthChange={setEmpMonth}
+                  year={empYear}
+                  onYearChange={setEmpYear}
+                />
               </div>
-
-              {empViewMode === "filter" && (
-                <div className="w-full max-w-[180px] space-y-2">
-                  <Label htmlFor="perm-owner-month-select">Month</Label>
-                  <Input id="perm-owner-month-select" type="month" value={empMonth} onChange={(e) => setEmpMonth(e.target.value)} className="h-9" />
-                </div>
+              {selectedEmployee && (
+                <StatusTabs
+              label="Status"
+              value={empHistoryTab}
+              onChange={setEmpHistoryTab}
+              options={[
+                { value: "all", label: "All", count: empMonthFiltered.length },
+                { value: "pending", label: "Pending", count: empPendingCount },
+                { value: "approved", label: "Approved", count: empApprovedTabCount },
+                { value: "rejected", label: "Rejected", count: empRejectedTabCount },
+              ]}
+            />
               )}
             </div>
-
             {!selectedEmployee ? (
               <EmptyState icon={CalendarClock} message="Select an employee above to view their permission history." />
             ) : empLoading ? (
@@ -1953,6 +2005,8 @@ const OwnerView = () => {
               <ErrorState message={empError} onRetry={() => loadEmpPermissions(selectedEmployee)} />
             ) : (
               <div className="space-y-4">
+                {view.detail ? (
+                  <div className="space-y-4">
                 <QuotaSummary quota={empQuota} label={`${selectedEmployee}'s permission quota`} />
 
                 {/* Animated permission usage analytics for the selected employee.
@@ -1972,56 +2026,64 @@ const OwnerView = () => {
                 />
 
                 {empViewMode === "filter" && (
-                  /* Approved / Rejected / Pending counts for the selected month —
+                  /* Approved / Rejected / Pending counts for the selected month or year —
                      only meaningful when scoped to a month, so this stays
                      Filter-mode only. */
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Approved Request</p>
-                      <p className="text-lg font-bold text-green-600 dark:text-green-400">{empMonthLoading ? "…" : empMonthCounts?.approved ?? 0}</p>
+                      <p className="text-lg font-bold text-green-600 dark:text-green-400">{periodLoading ? "…" : periodCounts?.approved ?? 0}</p>
                     </div>
                     <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Rejected Request</p>
-                      <p className="text-lg font-bold text-red-600 dark:text-red-400">{empMonthLoading ? "…" : empMonthCounts?.rejected ?? 0}</p>
+                      <p className="text-lg font-bold text-red-600 dark:text-red-400">{periodLoading ? "…" : periodCounts?.rejected ?? 0}</p>
                     </div>
                     <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Pending Request</p>
-                      <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{empMonthLoading ? "…" : empMonthCounts?.pending ?? 0}</p>
+                      <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{periodLoading ? "…" : periodCounts?.pending ?? 0}</p>
                     </div>
                     <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Approved hours</p>
-                      <p className="text-lg font-bold text-foreground">{empMonthLoading ? "…" : formatHours(empMonthCounts?.approvedHours ?? 0)}h</p>
+                      <p className="text-lg font-bold text-foreground">{periodLoading ? "…" : formatHours(periodCounts?.approvedHours ?? 0)}h</p>
                     </div>
                   </div>
                 )}
-
-                {/* Pending / All / Approved / Rejected segmented status toggle
-                    for this employee — the exact same TabButton row/state
-                    (empHistoryTab) drives filtering in both "All" and
-                    "Filter" view modes, so there's a single implementation
-                    to keep consistent instead of two. */}
-                <div role="tablist" aria-label="Filter this employee's permission records" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:inline-flex sm:w-full sm:flex-wrap">
-                  <TabButton active={empHistoryTab === "pending"} onClick={() => setEmpHistoryTab("pending")} icon={CalendarClock} label="Pending" count={empPendingCount} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "all"} onClick={() => setEmpHistoryTab("all")} icon={CalendarRange} label="All" count={empMonthFiltered.length} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "approved"} onClick={() => setEmpHistoryTab("approved")} icon={CalendarCheck2} label="Approved" count={empApprovedTabCount} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "rejected"} onClick={() => setEmpHistoryTab("rejected")} icon={CalendarX2} label="Rejected" count={empRejectedTabCount} controls={ownerPanelId} />
+                  </div>
+                ) : (
+                  <>
+                <QuotaSummary key={selectedEmployee} quota={empQuota} label={`${selectedEmployee} · this month`} />
+                {empViewMode === "filter" && (
+                  <p className="text-xs text-muted-foreground">
+                    {periodLoading ? "…" : formatHours(periodCounts?.approvedHours ?? 0)}h approved in {empKey}
+                  </p>
+                )}
+                  </>
+                )}
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <ExcelActions
+                    {...permissionSheet(filteredEmpPermissions)}
+                    fileName={`Permission - ${selectedEmployee} - ${empViewMode === "all" ? "All records" : empKey}`}
+                  />
+                  <RecordsSwitch mode={recordsMode} onChange={setRecordsMode} />
                 </div>
-
                 {/* Permission cards — filtered by the segmented toggle above,
                     scoped to the month in "Filter" mode or to every record
                     in "All" mode. */}
                 {filteredEmpPermissions.length === 0 ? (
                   <EmptyState
                     message={`No ${empHistoryTab === "all" ? "" : empHistoryTab + " "}permission records found for ${selectedEmployee}${
-                      empViewMode === "filter" ? ` in ${empMonth}` : ""
+                      empViewMode === "filter" ? ` in ${empKey}` : ""
                     }.`}
                   />
                 ) : (
-                  <div className="space-y-3">
-                    {filteredEmpPermissions.map((p) => (
+                  <Records
+                    mode={recordsMode}
+                    items={filteredEmpPermissions}
+                    row={permissionRow}
+                    card={(p) => (
                       <PermissionCard key={p.id} p={p} showTiming onApprove={(perm) => act(perm.id, "APPROVED")} onReject={(perm) => setRejectTarget(perm)} actingId={actingId} />
-                    ))}
-                  </div>
+                    )}
+                  />
                 )}
               </div>
             )}
@@ -2068,7 +2130,7 @@ const usePageHeaderDescription = (fullText: string): string => {
   return isSmallScreen ? "" : fullText;
 };
 
-const PermissionPortal = () => {
+const PermissionPortal = ({ embedded = false }: { embedded?: boolean }) => {
   const { role } = useAuth();
   const { markModuleRead } = useNotifications();
   useEffect(() => {
@@ -2085,7 +2147,7 @@ const PermissionPortal = () => {
 
   return (
     <>
-      <PageHeader title="Permission Portal" description={description} />
+      {!embedded && <PageHeader title="Permission Portal" description={description} />}
       <div className="pfx-root">{role === "OWNER" ? <OwnerView /> : <EmployeeView />}</div>
     </>
   );

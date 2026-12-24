@@ -37,6 +37,8 @@ interface Employee {
   // Custom display title set by an admin (e.g. "Senior Checker"), distinct
   // from the system `role` above. Null/undefined means none is set.
   roleName?: string | null;
+  // false = deactivated: cannot log in, records are kept.
+  active?: boolean;
 }
 
 interface ProjectStatus {
@@ -112,8 +114,9 @@ function useAutoFocus<T extends HTMLElement>() {
 }
 
 // ─── Confirm Dialog ──────────────────────────────────────────────────────────
-function ConfirmDialog({ open, message, onConfirm, onCancel, loading = false }: {
+function ConfirmDialog({ open, message, onConfirm, onCancel, loading = false, confirmLabel = "Delete", loadingLabel = "Deleting…" }: {
   open: boolean; message: string; onConfirm: () => void; onCancel: () => void; loading?: boolean;
+  confirmLabel?: string; loadingLabel?: string;
 }) {
   useEscapeToClose(onCancel, open && !loading);
   const titleId = "ac-confirm-title";
@@ -173,7 +176,7 @@ function ConfirmDialog({ open, message, onConfirm, onCancel, loading = false }: 
                 disabled={loading}
                 aria-busy={loading}
               >
-                {loading ? <><span className="ac-spinner" aria-hidden="true" /> Deleting…</> : "Delete"}
+                {loading ? <><span className="ac-spinner" aria-hidden="true" /> {loadingLabel}</> : confirmLabel}
               </button>
             </motion.div>
           </motion.div>
@@ -1357,9 +1360,11 @@ function EmployeeDetailModal({ employee, onClose, onEdit, onDelete, canEdit, bus
               Edit role
             </motion.button>
           )}
-          <motion.button type="button" className="ac-btn" style={{ background: "#ef4444", color: "#fff" }} onClick={onDelete} disabled={busy} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-            Remove
-          </motion.button>
+          {employee.role?.toUpperCase() !== "OWNER" && (
+            <motion.button type="button" className="ac-btn" style={{ background: "#ef4444", color: "#fff" }} onClick={onDelete} disabled={busy} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+              Deactivate
+            </motion.button>
+          )}
         </div>
       </motion.div>
     </motion.div>
@@ -1481,12 +1486,12 @@ const RFI_CSS = `
   .rf-summary { font-size: 13px; color: hsl(var(--muted-foreground)); }
   .rf-summary b { color: hsl(var(--foreground)); }
   .rf-list { display: flex; flex-direction: column; gap: 8px; }
-  .rf-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); transition: border-color .2s, background-color .2s; }
+  .rf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); transition: border-color .2s, background-color .2s; }
   .rf-row[data-on="true"] { border-color: #10b98166; background: color-mix(in srgb, #10b981 6%, hsl(var(--background))); }
   .rf-av { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
-  .rf-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .rf-name { font-size: 14px; font-weight: 600; color: hsl(var(--foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rf-sub { font-size: 12px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rf-info { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .rf-name { font-size: 14px; font-weight: 600; color: hsl(var(--foreground)); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .rf-sub { font-size: 12px; color: hsl(var(--muted-foreground)); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
   .rf-badge { font-size: 10.5px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
   .rf-ticks { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .rf-tick { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 10px; border-radius: 10px; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); color: hsl(var(--muted-foreground)); font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; transition: border-color .15s, background-color .15s, color .15s; }
@@ -1509,8 +1514,18 @@ const RFI_CSS = `
   .rf-seg button[aria-pressed="true"][data-mode="VIEW_ONLY"] { background: #f59e0b; color: #fff; box-shadow: 0 1px 3px rgb(245 158 11 / .45); }
   .rf-seg button[aria-pressed="true"][data-mode="ALL"] { background: #10b981; color: #fff; box-shadow: 0 1px 3px rgb(16 185 129 / .45); }
   .rf-group { display: inline-flex; align-items: center; gap: 6px; }
-  .rf-group-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: hsl(var(--muted-foreground)); }
+  .rf-group-label { white-space: nowrap; flex-shrink: 0; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: hsl(var(--muted-foreground)); }
   .rf-row[data-rfi="VIEW_ONLY"] { border-color: #f59e0b66; background: color-mix(in srgb, #f59e0b 6%, hsl(var(--background))); }
+  .rf-view { display: inline-flex; gap: 2px; margin-left: auto; padding: 3px; border-radius: 10px; border: 1px solid hsl(var(--border)); }
+  .rf-view button { border: 0; border-radius: 7px; padding: 5px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer; background: transparent; color: hsl(var(--muted-foreground)); transition: background-color .2s, color .2s; }
+  .rf-view button[aria-pressed="true"] { background: #10b981; color: #fff; }
+  .rf-list[data-layout="tile"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+  .rf-list[data-layout="tile"] .rf-row { flex-direction: column; justify-content: flex-start; text-align: center; gap: 10px; }
+  .rf-list[data-layout="tile"] .rf-info { flex: 0 0 auto; width: 100%; }
+  .rf-list[data-layout="tile"] .rf-ticks { width: 100%; margin-top: auto; padding-left: 0; justify-content: center; flex-wrap: wrap; }
+  .rf-list[data-layout="tile"] .rf-group { flex-direction: column; width: 100%; }
+  .rf-list[data-layout="tile"] .rf-seg { display: flex; width: 100%; box-sizing: border-box; }
+  .rf-list[data-layout="tile"] .rf-seg button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
   .rf-note { font-size: 12px; color: hsl(var(--muted-foreground)); margin: 14px 2px 0; }
   @media (max-width: 640px) {
     .rf-badge { display: none; }
@@ -1530,6 +1545,14 @@ const RFI_MODES: { mode: RfiMode; label: string; hint: string }[] = [
 const RFI_MODE_LABEL: Record<RfiMode, string> = { NONE: "No access", VIEW_ONLY: "View only", ALL: "Full access" };
 
 function RfiAccessPanel({ employees }: { employees: Employee[] }) {
+  // Tile or list view, remembered on this browser.
+  const [accessLayout, setAccessLayout] = useState<"list" | "tile">(() => {
+    try { return localStorage.getItem("ac-access-layout") === "tile" ? "tile" : "list"; } catch { return "list"; }
+  });
+  const changeAccessLayout = (next: "list" | "tile") => {
+    setAccessLayout(next);
+    try { localStorage.setItem("ac-access-layout", next); } catch { /* storage blocked: keep for this visit */ }
+  };
   const [grants, setGrants] = useState<Record<number, ModuleFlags>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -1665,6 +1688,13 @@ function RfiAccessPanel({ employees }: { employees: Employee[] }) {
             <b>{rfiFullCount}</b> RFI full · <b>{rfiViewCount}</b> RFI view-only · <b>{projectsCount}</b> Projects · of {people.length}
           </span>
         )}
+        <span className="rf-view" role="group" aria-label="View">
+          {(["tile", "list"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={accessLayout === v} onClick={() => changeAccessLayout(v)}>
+              {v === "tile" ? "Tile" : "List"}
+            </button>
+          ))}
+        </span>
       </div>
 
       {loading ? (
@@ -1675,7 +1705,7 @@ function RfiAccessPanel({ employees }: { employees: Employee[] }) {
       ) : shown.length === 0 ? (
         <div className="ac-empty" role="status"><p>{people.length === 0 ? "No employees yet" : "No matching employees"}</p></div>
       ) : (
-        <div className="rf-list" role="list">
+        <div className="rf-list" role="list" data-layout={accessLayout}>
           {shown.map((em) => {
             const color = roleColor(em.role);
             const rfiMode = rfiModeOf(em.id);
@@ -1788,7 +1818,7 @@ function EmployeesTab() {
   const load = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get<Employee[]>("/employees");
+      const { data } = await api.get<Employee[]>("/employees", { params: { includeInactive: true } });
       setEmployees(data);
     } catch (err) {
       toast({ title: "Failed to load employees", description: getErrorMessage(err), variant: "destructive" });
@@ -1844,14 +1874,24 @@ function EmployeesTab() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      await api.delete(`/employees/${deleteId}`);
-      toast({ title: "🗑️ Employee removed" });
+      await api.put(`/employees/${deleteId}/active`, { active: false });
+      toast({ title: "Employee deactivated", description: "They can't log in. Their records are kept." });
       setDeleteId(null);
       load();
     } catch (err) {
-      toast({ title: "Failed to delete employee", description: getErrorMessage(err), variant: "destructive" });
+      toast({ title: "Failed to deactivate employee", description: getErrorMessage(err), variant: "destructive" });
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleReactivate = async (em: Employee) => {
+    try {
+      await api.put(`/employees/${em.id}/active`, { active: true });
+      toast({ title: `${em.username} reactivated`, description: "They can log in again." });
+      await load();
+    } catch (err) {
+      toast({ title: "Failed to reactivate", description: getErrorMessage(err), variant: "destructive" });
     }
   };
 
@@ -1892,7 +1932,9 @@ function EmployeesTab() {
 
   // Roster view: Owner shows only "noor", IT shows only "zeeshan"; Lead and
   // Employee sections show everyone as before.
-  const visibleEmployees = employees.filter(isRosterVisible);
+  const activeEmployees = employees.filter((em) => em.active !== false);
+  const inactiveEmployees = employees.filter((em) => em.active === false);
+  const visibleEmployees = activeEmployees.filter(isRosterVisible);
 
   // ── Add-form derived state ────────────────────────────────────────────
   const trimmedName = username.trim();
@@ -1997,7 +2039,9 @@ function EmployeesTab() {
       <style>{DESIGNATION_TILES_CSS}</style>
       <ConfirmDialog
         open={deleteId !== null}
-        message="Remove this employee from the system? This cannot be undone."
+        message="Deactivate this employee? They won't be able to log in. Their records are kept and you can reactivate them later."
+        confirmLabel="Deactivate"
+        loadingLabel="Deactivating…"
         onConfirm={handleDelete}
         onCancel={() => setDeleteId(null)}
         loading={deleting}
@@ -2278,7 +2322,7 @@ function EmployeesTab() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.25, ease: "easeInOut" }}
           >
-            <RfiAccessPanel employees={employees} />
+            <RfiAccessPanel employees={activeEmployees} />
           </motion.div>
         ) : (
           <motion.div
@@ -2524,19 +2568,20 @@ function EmployeesTab() {
                                               </svg>
                                             </motion.button>
                                           )}
-                                          <motion.button
+                                          {em.role?.toUpperCase() !== "OWNER" && <motion.button
                                             type="button"
                                             className="ac-delete-btn"
                                             onClick={() => { if (!deleting && deleteId === null) setDeleteId(em.id); }}
-                                            aria-label={`Remove ${em.username}`}
+                                            aria-label={`Deactivate ${em.username}`}
+                                            title="Deactivate"
                                             disabled={deleting || deleteId !== null}
                                             whileHover={{ scale: (deleting || deleteId !== null) ? 1 : 1.1 }}
                                             whileTap={{ scale: (deleting || deleteId !== null) ? 1 : 0.95 }}
                                           >
                                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                              <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                                              <circle cx="12" cy="12" r="9" /><line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
                                             </svg>
-                                          </motion.button>
+                                          </motion.button>}
                                         </div>
 
                                         <motion.div
@@ -2578,6 +2623,25 @@ function EmployeesTab() {
                   })}
                 </div>
               )}
+
+              {!loading && inactiveEmployees.length > 0 && (
+                <details style={{ marginTop: 16 }}>
+                  <summary className="ac-card-sub" style={{ cursor: "pointer", fontWeight: 600 }}>
+                    Deactivated ({inactiveEmployees.length})
+                  </summary>
+                  <ul style={{ listStyle: "none", marginTop: 8 }}>
+                    {inactiveEmployees.map((em) => (
+                      <li key={em.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "8px 0", borderTop: "1px solid hsl(var(--border))" }}>
+                        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                          {em.username}
+                          <span className="ac-card-sub" style={{ marginLeft: 8 }}>{em.roleName || ROLE_SECTION_LABELS[em.role?.toUpperCase()] || em.role}</span>
+                        </span>
+                        <button type="button" className="ac-btn ac-btn-ghost" onClick={() => handleReactivate(em)}>Reactivate</button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </div>
           </motion.div>
         )}
@@ -2608,7 +2672,6 @@ export default function AdminConsole() {
 
         .ac-root {
           font-family: 'Inter', sans-serif;
-          min-height: 100vh;
           background: linear-gradient(135deg, hsl(222.2 84% 4.9% / 0.02) 0%, hsl(222.2 84% 4.9% / 0.05) 100%);
         }
 
@@ -2648,30 +2711,7 @@ export default function AdminConsole() {
 
         .ac-page-header {
           display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          flex-wrap: wrap;
-          gap: 16px;
-          margin-bottom: 32px;
-          padding: 0 4px;
-        }
-
-        .ac-page-title {
-          font-size: 28px;
-          font-weight: 700;
-          background: linear-gradient(135deg, hsl(var(--foreground)), hsl(var(--foreground) / 0.8));
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          background-clip: text;
-          letter-spacing: -0.5px;
-          margin: 0;
-        }
-
-        .ac-page-sub {
-          font-size: 14px;
-          color: hsl(var(--muted-foreground));
-          margin: 6px 0 0;
-          font-weight: 400;
+          margin-bottom: 12px;
         }
 
         .ac-tabs {
@@ -2742,7 +2782,7 @@ export default function AdminConsole() {
           padding: 4px;
           gap: 4px;
           border: 1px solid hsl(var(--border) / 0.5);
-          margin-bottom: 20px;
+          margin-bottom: 12px;
         }
 
         .ac-subtab-btn {
@@ -2872,8 +2912,6 @@ export default function AdminConsole() {
 
         @media (max-width: 560px) {
           .ac-form, .ac-form-4col { grid-template-columns: 1fr; }
-          .ac-root { padding: 20px !important; }
-          .ac-page-title { font-size: 22px; }
           .ac-card { padding: 18px; border-radius: 16px; }
         }
 
@@ -3831,12 +3869,10 @@ export default function AdminConsole() {
         }
       `}</style>
 
-      <div className="ac-root" style={{ padding: "32px", maxWidth: "1400px", margin: "0 auto" }}>
+      <div className="ac-root" style={{ width: "100%" }}>
         <div className="ac-page-header">
-          <div>
-            <h1 className="ac-page-title">Admin Console</h1>
-            <p className="ac-page-sub">Manage projects and team members from one centralized dashboard</p>
-          </div>
+          {/* Kept for screen readers only: takes no space on screen. */}
+          <h1 className="sr-only">Admin Console</h1>
 
           <div className="ac-tabs" role="tablist" aria-label="Admin console sections">
             <motion.button

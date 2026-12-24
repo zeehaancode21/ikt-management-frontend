@@ -246,11 +246,8 @@ export const AppLayout = () => {
           </h1>
 
           <div className="header-actions">
-            {location.pathname.includes("leave") && (
-              <HolidayHover showOnlyBell={false} />
-            )}
             {location.pathname.includes("progress") && (
-              <HolidayHover showOnlyBell={true} />
+              <HolidayHover toastOnly />
             )}
             {!isOwner && <MemoNotificationBell />}
 
@@ -786,20 +783,7 @@ export const AppLayout = () => {
             border-radius: 9px;
           }
 
-          /* Holiday logo is 54px by default, taller than the header. */
-          .app-header .header-actions .holiday-logo {
-            width: 34px;
-            height: 34px;
-            border-radius: 9px;
-          }
 
-          .app-header .header-actions .holiday-trigger-badge {
-            top: -4px;
-            right: -4px;
-            min-width: 18px;
-            padding: 0 4px;
-            font-size: 0.55rem;
-          }
 
           .page-content {
             padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
@@ -910,10 +894,6 @@ export const AppLayout = () => {
             border-radius: 8px;
           }
 
-          .app-header .header-actions .holiday-logo {
-            width: 28px;
-            height: 28px;
-          }
         }
 
         /* Very narrow phones (<= 360px) with a full employee icon row */
@@ -946,10 +926,6 @@ export const AppLayout = () => {
             min-height: 26px;
           }
 
-          .app-header .header-actions .holiday-logo {
-            width: 26px;
-            height: 26px;
-          }
         }
 
         /* Sidebar Scrollbar */

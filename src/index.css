@@ -601,7 +601,6 @@ button,
    the pop/tilt effects from firing on tap. Real mice are unaffected. */
 @media (hover: none) {
   .header-icon-btn:hover,
-  .holiday-trigger:hover,
   .messaging-badge-wrapper:hover,
   .header-document-link:hover,
   .btn-hover-scale:hover,

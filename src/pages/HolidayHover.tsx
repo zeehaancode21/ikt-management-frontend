@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, CalendarDays, Sparkles, X } from "lucide-react";
+import { CalendarDays, Sparkles, X } from "lucide-react";
 import "@/HolidayHover.css";
-import { useAuth } from "@/context/AuthContext";
-import { useTheme } from "@/context/ThemeContext";
 import { toast } from "sonner";
 
 interface HolidayType {
@@ -55,17 +53,16 @@ const whenLabel = (diff: number | null) => {
 };
 
 const HolidayHover = ({
-  showOnlyBell = false,
+  toastOnly = false,
 }: {
-  showOnlyBell?: boolean;
+  /** No button: only show the "Tomorrow is a holiday" pop-up. */
+  toastOnly?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [view, setView] = useState<"upcoming" | "all">("upcoming");
-  const loading = false; // list is built in, nothing to wait for
   const holidays: HolidayType[] = fallbackHolidays;
-  const [openMessages, setOpenMessages] = useState(false);
   const [pos, setPos] = useState({ top: 80, left: 12, width: 430, arrow: 200, maxH: 520 });
 
   const pinnedRef = useRef(false);
@@ -74,21 +71,6 @@ const HolidayHover = ({
   const exitT = useRef<number | undefined>(undefined);
   const triggerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-
-  const { role } = useAuth();
-  const { theme } = useTheme();
-  const userRole = role?.toLowerCase();
-
-  const [announcements, setAnnouncements] = useState<any[]>([]);
-
-  // ✅ LOAD ANNOUNCEMENTS
-  useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem("announcements") || "[]");
-    setAnnouncements(stored);
-  }, []);
-
-  // ✅ UNREAD COUNT
-  const unreadCount = announcements.filter((item: any) => !item.read).length;
 
   // =========================================
   // HOLIDAY NOTIFICATION
@@ -118,21 +100,6 @@ const HolidayHover = ({
       }
     }
   }, [holidays]);
-
-  // =========================================
-  // MARK AS READ
-  // =========================================
-  const markAsRead = (index: number) => {
-    const stored = JSON.parse(localStorage.getItem("announcements") || "[]");
-
-    const updated = stored.map((a: any, i: number) =>
-      i === index ? { ...a, read: true } : a
-    );
-
-    localStorage.setItem("announcements", JSON.stringify(updated));
-
-    setAnnouncements(updated);
-  };
 
   // =========================================
   // HOLIDAY DATA (countdowns, next holiday, progress)
@@ -255,95 +222,38 @@ const HolidayHover = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, place]);
 
+  if (toastOnly) return null;
+
   return (
     <>
-      {/* HOLIDAY ICON — hover to preview the list, click to pin it open */}
-      {!showOnlyBell && (
-        <div
-          ref={triggerRef}
-          className="holiday-trigger"
-          data-open={open && !leaving ? "true" : "false"}
-          role="button"
-          tabIndex={0}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label="Holiday list"
-          onMouseEnter={onEnter}
-          onMouseLeave={scheduleClose}
-          onFocus={onEnter}
-          onClick={togglePinned}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              togglePinned();
-            }
-          }}
-        >
-          <span className="holiday-trigger-ring" aria-hidden="true" />
-          <img
-            src={
-              window.location.origin +
-              (theme === "dark" ? "/holidays-dark.png" : "/holidays.png")
-            }
-            alt="Holiday"
-            className="holiday-logo"
-          />
-          {next && (
-            <span className="holiday-trigger-badge" aria-hidden="true">
-              {next.diff === 0 ? "🎉" : `${next.diff}d`}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* 🔔 BELL (ONLY EMPLOYEE) */}
-      {userRole === "employee" && (
-        <div className="relative">
-          <button
-            onClick={() => setOpenMessages(!openMessages)}
-            className="relative rounded-full p-2 hover:bg-accent"
-          >
-            <Bell className="h-6 w-6 text-foreground" />
-
-            {unreadCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-xs text-destructive-foreground">
-                {unreadCount}
-              </span>
-            )}
-          </button>
-
-          {openMessages && (
-            <div className="holiday-announcements-panel absolute right-0 mt-3 max-h-[350px] w-80 overflow-y-auto rounded-xl shadow-2xl z-50">
-              <div className="border-b border-border p-4 font-semibold">
-                Announcements
-              </div>
-
-              {announcements.length === 0 ? (
-                <div className="p-4 text-sm text-muted-foreground">
-                  No announcements
-                </div>
-              ) : (
-                announcements.map((item: any, index: number) => (
-                  <div
-                    key={index}
-                    onClick={() => markAsRead(index)}
-                    className={`holiday-announcement-item cursor-pointer p-4 ${item.read ? "read" : ""
-                      }`}
-                  >
-                    <div className="font-semibold">{item.owner}</div>
-
-                    <div className="text-sm">{item.text}</div>
-
-                    <div className="text-xs text-muted-foreground">
-                      {item.time}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {/* HOLIDAY BUTTON — hover to preview the list, click to pin it open */}
+      <div
+        ref={triggerRef}
+        className="flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-3 text-sm font-semibold text-foreground shadow-sm transition hover:-translate-y-0.5 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label="Govt Holidays"
+        onMouseEnter={onEnter}
+        onMouseLeave={scheduleClose}
+        onFocus={onEnter}
+        onClick={togglePinned}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            togglePinned();
+          }
+        }}
+      >
+        <CalendarDays className="h-4 w-4 text-primary" aria-hidden="true" />
+        <span className="hidden sm:inline">Govt Holidays</span>
+        {next && (
+          <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary" aria-hidden="true">
+            {next.diff === 0 ? "Today" : `${next.diff}d`}
+          </span>
+        )}
+      </div>
 
       {/* POPOVER — portalled into <body> so it always sits above the sidebar /
           sticky header, wherever the trigger lives. */}
@@ -398,9 +308,7 @@ const HolidayHover = ({
                 </button>
               </div>
 
-              {loading ? (
-                <div className="hh-next hh-skeleton" aria-hidden="true" />
-              ) : next ? (
+              {next ? (
                 <div className="hh-next" data-today={next.diff === 0 ? "true" : "false"}>
                   {next.diff === 0 && (
                     <span className="hh-confetti" aria-hidden="true">
@@ -445,7 +353,7 @@ const HolidayHover = ({
             </div>
 
             {/* FILTER */}
-            {rich.length > 0 && !loading && (
+            {rich.length > 0 && (
               <div className="hh-filter" role="tablist" aria-label="Holiday filter">
                 <span className="hh-filter-thumb" data-pos={view === "upcoming" ? "0" : "1"} aria-hidden="true" />
                 <button
@@ -469,14 +377,7 @@ const HolidayHover = ({
 
             {/* LIST */}
             <div className="hh-body">
-              {loading ? (
-                <div className="hh-loading" aria-live="polite">
-                  <div className="hh-skeleton hh-skeleton-row" />
-                  <div className="hh-skeleton hh-skeleton-row" />
-                  <div className="hh-skeleton hh-skeleton-row" />
-                  <p>Reading the holiday calendar…</p>
-                </div>
-              ) : rich.length === 0 ? (
+              {rich.length === 0 ? (
                 <div className="empty-text">No holidays to show.</div>
               ) : (
                 <ul key={view} className="hh-list">

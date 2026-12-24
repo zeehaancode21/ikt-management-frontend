@@ -1,8 +1,12 @@
+import { RangeFilter, Segmented as StatusTabs, StaffUsageList, UsageMeter, ViewToggle, useViewPrefs, Records, RecordsSwitch, useRecordsView, type Layout, type Period } from "@/components/PortalUsage";
+import { ExcelActions } from "@/components/ExcelActions";
+import { Eye } from "lucide-react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { UsageAnalyticsChart } from "@/components/UsageAnalyticsChart";
 import { confirmAsync } from "@/lib/confirm";
 import { useDraftSaved } from "@/hooks/useUnsavedChangesGuard";
 import { readDraft, writeDraft, clearDraft } from "@/lib/formDraft";
 import { useEffect, useState, useRef, FormEvent, useCallback, useId } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { format, differenceInCalendarDays } from "date-fns";
 import { CalendarRange, ClipboardPenLine } from "lucide-react";
 import {
@@ -20,19 +24,18 @@ import {
   RefreshCw,
   Users,
   UsersRound,
-  Eye,
   Send,
   History,
 } from "lucide-react";
 import api, { getErrorMessage } from "../lib/api";
 import { useAuth } from "@/context/AuthContext";
 import OnLeaveTodayPopup from "@/components/OnLeaveTodayPopup";
+import LeaveCalendarButton from "@/components/LeaveCalendar";
 
-import { PageHeader } from "@/components/PageHeader";
+import HolidayHover from "@/pages/HolidayHover";
 import { Spinner, FullSpinner } from "@/components/Spinner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RejectReasonModal } from "@/components/RejectReasonModal";
-import { UsageAnalyticsChart } from "@/components/UsageAnalyticsChart";
 import { TimingTag, TimingColumn, getLeaveTiming, useNow } from "@/components/RequestTiming";
 
 import { Button } from "@/components/ui/button";
@@ -178,7 +181,7 @@ const canEditPending = (l: Leave) => {
 
 // Option cards for the "Leave type" step of the Apply form.
 const LEAVE_CHOICES: Choice[] = [
-  { value: "CASUAL", label: "Casual Leave", hint: "Short personal leave, urgent work", icon: Coffee, tone: "#3b82f6" },
+  { value: "CASUAL", label: "Casual Leave", hint: "Short personal leave, urgent work", icon: Coffee, tone: "#8b5cf6" },
   { value: "SICK", label: "Sick Leave", hint: "Ill or injured · proof may be needed", icon: HeartPulse, tone: "#ef4444" },
   { value: "EARNED", label: "Earned / Privilege", hint: "Usually planned in advance", icon: Plane, tone: "#10b981" },
 ];
@@ -267,9 +270,9 @@ const LEAVE_TYPE_COLORS: Record<string, { bg: string; text: string; border: stri
     border: "border-red-200 dark:border-red-900",
   },
   CASUAL: {
-    bg: "bg-blue-50 dark:bg-blue-950/40",
-    text: "text-blue-700 dark:text-blue-400",
-    border: "border-blue-200 dark:border-blue-900",
+    bg: "bg-violet-50 dark:bg-violet-950/40",
+    text: "text-violet-700 dark:text-violet-400",
+    border: "border-violet-200 dark:border-violet-900",
   },
   ANNUAL: {
     bg: "bg-green-50 dark:bg-green-950/40",
@@ -287,9 +290,9 @@ const LEAVE_TYPE_COLORS: Record<string, { bg: string; text: string; border: stri
     border: "border-pink-200 dark:border-pink-900",
   },
   PATERNITY: {
-    bg: "bg-indigo-50 dark:bg-indigo-950/40",
-    text: "text-indigo-700 dark:text-indigo-400",
-    border: "border-indigo-200 dark:border-indigo-900",
+    bg: "bg-cyan-50 dark:bg-cyan-950/40",
+    text: "text-cyan-700 dark:text-cyan-400",
+    border: "border-cyan-200 dark:border-cyan-900",
   },
   EMERGENCY: {
     bg: "bg-orange-50 dark:bg-orange-950/40",
@@ -580,44 +583,13 @@ const LeaveQuotaSummary = ({
   const remainingDays = leaveLimit - takenDays;
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`pfx-quota rounded-lg border px-4 py-2 ${
-        isOverLimit
-          ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/30"
-          : "border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30"
-      }`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p
-            className={`text-sm font-bold ${
-              isOverLimit ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400"
-            }`}
-          >
-            <span aria-hidden="true">{isOverLimit ? "⚠" : "✓"}</span>{" "}
-            {isOverLimit ? "Annual leave limit exceeded" : "Leaves used"}
-          </p>
-          <p
-            className={`mt-0.5 text-xs ${
-              isOverLimit ? "text-red-600 dark:text-red-400/80" : "text-green-600 dark:text-green-400/80"
-            }`}
-          >
-            {formatDays(takenDays)} day{takenDays !== 1 ? "s" : ""} used in {currentYear}
-          </p>
-          <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">
-            Resets each calendar year
-          </p>
-        </div>
-        {/* Only surfaced when the annual limit is exceeded — no remaining-days / allowance figures. */}
-        {isOverLimit && (
-          <span className="text-xs font-semibold text-red-700 dark:text-red-400">
-            {formatDays(Math.abs(remainingDays))} day{Math.abs(remainingDays) !== 1 ? "s" : ""} over limit
-          </span>
-        )}
-      </div>
-    </div>
+    <UsageMeter
+      title={`Leave used in ${currentYear}`}
+      value={`${formatDays(takenDays)} day${takenDays !== 1 ? "s" : ""}`}
+      tone={isOverLimit ? "over" : "ok"}
+      status={isOverLimit ? `${formatDays(Math.abs(remainingDays))} d over limit` : undefined}
+      note="Resets each calendar year"
+    />
   );
 };
 
@@ -875,16 +847,67 @@ const LeaveCard = ({
    APPLIED LEAVES LIST
 ========================================================= */
 
+// Excel sheet of whatever the filter is currently showing.
+const words = (value?: string | null) =>
+  value ? value.charAt(0) + value.slice(1).toLowerCase().replace(/_/g, " ") : "";
+
+const leaveSheet = (records: Leave[]) => ({
+  sheetName: "Leave",
+  columns: [
+    { header: "Employee", width: 22 },
+    { header: "From", width: 14, type: "date" as const },
+    { header: "To", width: 14, type: "date" as const },
+    { header: "Leave type", width: 20 },
+    { header: "Duration type", width: 20 },
+    { header: "Days", width: 8, type: "number" as const },
+    { header: "Status", width: 20 },
+    { header: "Reason", width: 50 },
+    { header: "Owner's note", width: 40 },
+  ],
+  rows: [...records]
+    .sort((a, b) => a.fromDate.localeCompare(b.fromDate))
+    .map((l) => [
+      l.employeeName,
+      l.fromDate,
+      l.toDate || l.fromDate,
+      l.surplusPermission ? "Permission surplus" : words(l.leaveType),
+      formatDateType(l.dateType, l.halfSession),
+      l.days || 0,
+      words(l.status?.toUpperCase()),
+      l.reason,
+      l.rejectionReason || l.changeRejectionReason,
+    ]),
+});
+
+// One line of the compact list view.
+const leaveRow = (l: Leave) => {
+  const day = (d: string) => format(new Date(`${d.slice(0, 10)}T00:00:00`), "dd MMM yyyy");
+  const type = l.surplusPermission
+    ? "Permission surplus"
+    : l.leaveType
+    ? `${l.leaveType.charAt(0)}${l.leaveType.slice(1).toLowerCase()} leave`
+    : "Leave";
+  return {
+    date: l.toDate && l.toDate !== l.fromDate ? `${day(l.fromDate).slice(0, 6)} – ${day(l.toDate)}` : day(l.fromDate),
+    type: [type, formatDateType(l.dateType, l.halfSession)].filter(Boolean).join(" · "),
+    amount: `${formatDays(l.days || 0)} d`,
+    status: l.status?.toUpperCase() ?? "",
+    reason: l.reason,
+  };
+};
+
 const AppliedLeavesTable = ({
   leaves,
   onRequestChange,
   onCancelReapproval,
   cancelingId,
+  mode,
 }: {
   leaves: Leave[];
   onRequestChange?: (l: Leave) => void;
   onCancelReapproval?: (l: Leave) => void;
   cancelingId?: string | number | null;
+  mode: "list" | "tile";
 }) => {
   if (leaves.length === 0) {
     return <EmptyState message="No leave requests yet." />;
@@ -899,8 +922,11 @@ const AppliedLeavesTable = ({
   });
 
   return (
-    <div className="space-y-3">
-      {sortedLeaves.map((l, index) => (
+    <Records
+      mode={mode}
+      items={sortedLeaves}
+      row={leaveRow}
+      card={(l, index) => (
         <LeaveCard
           key={l.id}
           leave={l}
@@ -909,8 +935,8 @@ const AppliedLeavesTable = ({
           onCancelReapproval={onCancelReapproval}
           cancelingId={cancelingId}
         />
-      ))}
-    </div>
+      )}
+    />
   );
 };
 
@@ -976,6 +1002,14 @@ const STAFF_CSS = `
   .stf-more > div { overflow: hidden; min-height: 0; }
   .stf-row:hover .stf-chip, .stf-row:focus-visible .stf-chip, .stf-row[data-open="true"] .stf-chip { animation: stf-peek .4s cubic-bezier(.2,.9,.25,1) backwards; animation-delay: calc(var(--k, 0) * 60ms + 80ms); }
 
+  /* tile layout: the same records as cards, details always open */
+  .stf-list.stf-tiles { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); align-items: start; }
+  .stf-tiles .stf-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .stf-tiles .stf-row .stf-bar { grid-column: 1 / -1; grid-row: 2; }
+  .stf-tiles .stf-more { grid-template-rows: 1fr; margin-top: 0; }
+  .stf-tiles .stf-chip + .stf-chip { margin-top: 0; }
+  .stf-tiles .stf-more > div > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stf-list.stf-tiles:hover .stf-row:not(:hover) { opacity: 1; filter: none; transform: none; }
   @media (max-width: 720px) {
     .stf-row { grid-template-columns: minmax(0, 1fr) auto; }
     .stf-row .stf-bar { grid-column: 1 / -1; }
@@ -986,10 +1020,12 @@ const STAFF_CSS = `
   }
 `;
 
-const EmployeeSummaryTable = ({
+const DetailStaffTable = ({
   summaries,
   onView,
+  layout,
 }: {
+  layout: Layout;
   summaries: EmployeeLeaveSummary[];
   onView: (employeeName: string) => void;
 }) => {
@@ -1007,14 +1043,14 @@ const EmployeeSummaryTable = ({
       <style>{STAFF_CSS}</style>
 
       {/* column captions (desktop) */}
-      <div className="mb-2 hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto_auto] gap-4 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+      <div className={layout === "tile" ? "hidden" : "mb-2 hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto_auto] gap-4 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid"}>
         <span>Employee</span>
         <span>Days used</span>
         <span className="w-[92px]">Status</span>
         <span className="w-[76px] text-right">Action</span>
       </div>
 
-      <ul className="stf-list" role="list" aria-label="Leave days used and remaining for every employee this year">
+      <ul className={layout === "tile" ? "stf-list stf-tiles" : "stf-list"} role="list" aria-label="Leave days used and remaining for every employee this year">
         {summaries.map(({ employeeName, daysUsed, daysRemaining, leaveLimit, isOverLimit }, i) => {
           const pct = Math.min((daysUsed / (leaveLimit || 1)) * 100, 100);
           const low = !isOverLimit && daysRemaining <= 5;
@@ -1118,6 +1154,32 @@ const EmployeeSummaryTable = ({
   );
 };
 
+const EmployeeSummaryTable = ({
+  summaries,
+  onView,
+}: {
+  summaries: EmployeeLeaveSummary[];
+  onView: (employeeName: string) => void;
+}) => (
+  <StaffUsageList
+    caption={`Approved leave days in ${new Date().getFullYear()}. Select a person to see their history.`}
+    onView={onView}
+    rows={summaries.map((r) => {
+      const low = !r.isOverLimit && r.daysRemaining <= 5;
+      return {
+        name: r.employeeName,
+        used: r.daysUsed,
+        limit: r.leaveLimit,
+        value: `${formatDays(r.daysUsed)} / ${r.leaveLimit} d`,
+        tone: r.isOverLimit ? "over" : low ? "warn" : "ok",
+        status: r.isOverLimit
+          ? `${formatDays(Math.abs(r.daysRemaining))} d over limit`
+          : `${formatDays(r.daysRemaining)} d left`,
+      };
+    })}
+  />
+);
+
 /* =========================================================
    EMPLOYEE VIEW
 ========================================================= */
@@ -1155,6 +1217,10 @@ const EmployeeView = () => {
   // "yyyy-MM", defaults to the current month — mirrors the owner's month
   // filter so employees can browse their own history by month too.
   const [historyMonth, setHistoryMonth] = useState<string>(() => format(new Date(), "yyyy-MM"));
+  const view = useViewPrefs("leave");
+  const [recordsMode, setRecordsMode] = useRecordsView("leave");
+  const [historyPeriod, setHistoryPeriod] = useState<Period>("month");
+  const [historyYear, setHistoryYear] = useState<string>(() => format(new Date(), "yyyy"));
   const [leaveLimit, setLeaveLimit] = useState<number>(DEFAULT_LEAVE_LIMIT);
 
   // ── Reapproval state ──────────────────────────────────────────
@@ -1463,7 +1529,11 @@ const EmployeeView = () => {
   };
 
   // ── Leaves scoped to the selected month (or every leave, in "all" view mode) ──
-  const monthFilteredLeaves = historyViewMode === "all" ? leaves : leaves.filter((l) => l.fromDate?.slice(0, 7) === historyMonth);
+  // "yyyy-MM" or "yyyy": record dates are matched by this prefix.
+  const historyKey = historyPeriod === "month" ? historyMonth : historyYear;
+  const historyLabel =
+    historyPeriod === "month" && historyMonth ? format(new Date(`${historyMonth}-01`), "MMMM yyyy") : historyKey;
+  const monthFilteredLeaves = historyViewMode === "all" ? leaves : leaves.filter((l) => l.fromDate?.startsWith(historyKey));
 
   // ── Counts for tab badges ────────────────────────────────────
   const pendingCount = monthFilteredLeaves.filter((l) => l.status?.toUpperCase() === "PENDING").length;
@@ -1775,67 +1845,33 @@ const EmployeeView = () => {
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span>
                 {monthFilteredLeaves.length} request{monthFilteredLeaves.length !== 1 ? "s" : ""}
-                {historyViewMode === "filter" ? ` in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}` : ""}
+                {historyViewMode === "filter" ? ` in ${historyLabel}` : ""}
               </span>
-              {pendingCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-                  {pendingCount} pending
-                </span>
-              )}
-              {approvedCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  {approvedCount} approved
-                </span>
-              )}
-              {rejectedCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-400">
-                  {rejectedCount} rejected
-                </span>
-              )}
-              {reapprovalCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-                  {reapprovalCount} reapproval pending
-                </span>
-              )}
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            {/* All / Filter toggle — "All" drops the month picker and the
-                Pending/All/Approved/Rejected tabs below and groups every
-                leave into status sections instead. "Filter" (default) keeps
-                the month-scoped single-tab view, defaulting to the current
-                month. */}
-            <div className="space-y-1.5">
-              <Label className="text-xs">View</Label>
-              <div role="tablist" aria-label="Show all records or filter by month/status" className="inline-flex gap-1 rounded-lg border border-border bg-muted/40 p-1">
-                <TabButton active={historyViewMode === "all"} onClick={() => setHistoryViewMode("all")} label="All" controls={historyPanelId} />
-                <TabButton active={historyViewMode === "filter"} onClick={() => setHistoryViewMode("filter")} label="Filter" controls={historyPanelId} />
-              </div>
-            </div>
-
-            {historyViewMode === "filter" && (
-              <div className="w-full max-w-[180px] space-y-1.5">
-                <Label htmlFor="employee-history-month" className="text-xs">Month</Label>
-                <Input
-                  id="employee-history-month"
-                  type="month"
-                  value={historyMonth}
-                  onChange={(e) => setHistoryMonth(e.target.value)}
-                  className="h-9"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Filter tabs */}
+          <RangeFilter
+            showAll={historyViewMode === "all"}
+            onShowAll={() => setHistoryViewMode("all")}
+            period={historyPeriod}
+            onPeriodChange={(p) => { setHistoryPeriod(p); setHistoryViewMode("filter"); }}
+            month={historyMonth}
+            onMonthChange={setHistoryMonth}
+            year={historyYear}
+            onYearChange={setHistoryYear}
+          />
           {historyViewMode === "filter" && (
-            <div role="tablist" aria-label="Filter leave history" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:inline-flex sm:w-full sm:flex-wrap">
-              <TabButton active={historyTab === "pending"} onClick={() => setHistoryTab("pending")} icon={CalendarClock} label="Pending" count={pendingCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "all"} onClick={() => setHistoryTab("all")} icon={CalendarRange} label="All" count={allCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "approved"} onClick={() => setHistoryTab("approved")} icon={CalendarCheck2} label="Approved" count={approvedCount} controls={historyPanelId} />
-              <TabButton active={historyTab === "rejected"} onClick={() => setHistoryTab("rejected")} icon={CalendarX2} label="Rejected" count={rejectedCount} controls={historyPanelId} />
-            </div>
+            <StatusTabs
+              label="Status"
+              value={historyTab}
+              onChange={setHistoryTab}
+              options={[
+                { value: "all", label: "All", count: allCount },
+                { value: "pending", label: "Pending", count: pendingCount },
+                { value: "approved", label: "Approved", count: approvedCount },
+                { value: "rejected", label: "Rejected", count: rejectedCount },
+              ]}
+            />
           )}
         </div>
 
@@ -1843,6 +1879,15 @@ const EmployeeView = () => {
             stay put and only the list of leave cards scrolls internally
             once it grows past a viewport-relative max height. */}
         <div id={historyPanelId} role="tabpanel" className="p-4 sm:p-6">
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+            {!loading && !error && (
+              <ExcelActions
+                {...leaveSheet(historyViewMode === "all" ? monthFilteredLeaves : filteredLeaves)}
+                fileName={`Leave - ${historyViewMode === "all" ? "All records" : historyLabel}`}
+              />
+            )}
+            <RecordsSwitch mode={recordsMode} onChange={setRecordsMode} />
+          </div>
           <div className="custom-scrollbar pfx-scroll max-h-[65vh] overflow-y-auto">
             {loading ? (
               <div className="flex justify-center py-8">
@@ -1865,6 +1910,7 @@ const EmployeeView = () => {
                         </span>
                       </div>
                       <AppliedLeavesTable
+                        mode={recordsMode}
                         leaves={group.items}
                         onRequestChange={openReapproval}
                         onCancelReapproval={cancelReapproval}
@@ -1878,16 +1924,17 @@ const EmployeeView = () => {
               <EmptyState
                 message={
                   historyTab === "pending"
-                    ? `No pending leave requests in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No pending leave requests in ${historyLabel}.`
                     : historyTab === "all"
-                    ? `No leave requests in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No leave requests in ${historyLabel}.`
                     : historyTab === "approved"
-                    ? `No approved leaves in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
-                    : `No rejected leaves in ${format(new Date(`${historyMonth}-01`), "MMMM yyyy")}.`
+                    ? `No approved leaves in ${historyLabel}.`
+                    : `No rejected leaves in ${historyLabel}.`
                 }
               />
             ) : (
               <AppliedLeavesTable
+                mode={recordsMode}
                 leaves={filteredLeaves}
                 onRequestChange={openReapproval}
                 onCancelReapproval={cancelReapproval}
@@ -2091,8 +2138,13 @@ const EmployeeView = () => {
    OWNER VIEW
 ========================================================= */
 
-const OwnerView = () => {
+const OwnerView = ({ reviewSignal }: { reviewSignal: number }) => {
   const [ownerTab, setOwnerTab] = useState<"pending" | "summary" | "employee">("pending");
+
+  // "Review in Due" inside the leave calendar pop-up brings the Due tab forward.
+  useEffect(() => {
+    if (reviewSignal > 0) setOwnerTab("pending");
+  }, [reviewSignal]);
   const ownerPanelId = useId();
   const [leaves, setLeaves] = useState<Leave[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2127,6 +2179,10 @@ const OwnerView = () => {
   // so an owner can see how many leaves were approved/rejected/pending for
   // this employee in a specific month.
   const [empMonth, setEmpMonth] = useState<string>(() => format(new Date(), "yyyy-MM"));
+  const view = useViewPrefs("leave");
+  const [recordsMode, setRecordsMode] = useRecordsView("leave");
+  const [empPeriod, setEmpPeriod] = useState<Period>("month");
+  const [empYear, setEmpYear] = useState<string>(() => format(new Date(), "yyyy"));
   const [empMonthCounts, setEmpMonthCounts] = useState<{
     approved: number;
     rejected: number;
@@ -2326,10 +2382,23 @@ const OwnerView = () => {
   const empIsOver = empTakenDays > empLeaveLimit;
   const empRemaining = empLeaveLimit - empTakenDays;
 
+  // Month counts come from the server; year counts are worked out from the full history.
+  const empKey = empPeriod === "month" ? empMonth : empYear;
+  const yearRecords = empLeaves.filter((r) => r.fromDate?.startsWith(empYear));
+  const yearApproved = yearRecords.filter((r) => r.status?.toUpperCase() === "APPROVED");
+  const yearCounts = {
+    approved: yearApproved.length,
+    rejected: yearRecords.filter((r) => r.status?.toUpperCase() === "REJECTED").length,
+    pending: yearRecords.filter((r) => r.status?.toUpperCase() === "PENDING" || r.status?.toUpperCase() === "REAPPROVAL_PENDING").length,
+    approvedDays: yearApproved.reduce((total, r) => total + (r.days || 0), 0),
+  };
+  const periodCounts = empPeriod === "month" ? empMonthCounts : yearCounts;
+  const periodLoading = empPeriod === "month" && empMonthLoading;
+
   // In "all" view mode every filter is dropped, so the month restriction
   // below is skipped and every leave for the employee is shown.
   const sortedEmpLeaves = [...empLeaves]
-    .filter((l) => empViewMode === "all" || l.fromDate?.slice(0, 7) === empMonth)
+    .filter((l) => empViewMode === "all" || l.fromDate?.startsWith(empKey))
     .sort((a, b) => {
       try {
         return new Date(b.fromDate).getTime() - new Date(a.fromDate).getTime();
@@ -2363,18 +2432,6 @@ const OwnerView = () => {
     <section className="animate-fade-in-up card-hover overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-4 sm:px-6">
-        <div>
-          <h2 className="text-base font-semibold leading-tight">Leave management</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {ownerTab === "pending"
-              ? `${leaves.length} pending request${leaves.length !== 1 ? "s" : ""}`
-              : ownerTab === "summary"
-              ? "Leave days used and remaining for every employee this year"
-              : selectedEmployee
-              ? `Showing history for ${selectedEmployee}`
-              : "Select an employee to view their leave history"}
-          </p>
-        </div>
 
         {/* Tab toggle */}
         <div role="tablist" aria-label="Leave management sections" className="inline-flex w-full items-center rounded-lg border border-border bg-muted/40 p-1 sm:w-auto">
@@ -2382,6 +2439,7 @@ const OwnerView = () => {
           <TabButton active={ownerTab === "summary"} onClick={() => setOwnerTab("summary")} icon={UsersRound} label="Staff" controls={ownerPanelId} />
           <TabButton active={ownerTab === "employee"} onClick={() => setOwnerTab("employee")} icon={ClipboardPenLine} label="Tracking" controls={ownerPanelId} />
         </div>
+        {ownerTab !== "pending" && <ViewToggle view={view} withLayout={ownerTab === "summary"} />}
       </div>
 
       <div id={ownerPanelId} role="tabpanel" className="p-4 sm:p-6">
@@ -2418,7 +2476,13 @@ const OwnerView = () => {
             ) : summaries.length === 0 ? (
               <EmptyState icon={Users} message="No employees found." />
             ) : (
-              <EmployeeSummaryTable summaries={summaries} onView={viewEmployeeFromSummary} />
+              <>
+                {view.detail ? (
+                  <DetailStaffTable summaries={summaries} onView={viewEmployeeFromSummary} layout={view.layout} />
+                ) : (
+                  <EmployeeSummaryTable summaries={summaries} onView={viewEmployeeFromSummary} />
+                )}
+              </>
             )}
           </>
         )}
@@ -2426,7 +2490,8 @@ const OwnerView = () => {
         {/* ══ EMPLOYEE HISTORY TAB ══ */}
         {ownerTab === "employee" && (
           <div className="animate-fade-in-up space-y-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
               <div className="w-full max-w-xs space-y-2">
                 <Label htmlFor="owner-employee-select">Select employee</Label>
                 <Select value={selectedEmployee} onValueChange={handleEmployeeSelect} disabled={namesLoading}>
@@ -2442,29 +2507,31 @@ const OwnerView = () => {
                   </SelectContent>
                 </Select>
               </div>
-
-              {/* All / Filter toggle — "All" drops the month picker and just
-                  shows every leave for the employee grouped into status
-                  sections (still narrowable via the Pending/Reapproval
-                  pending/Approved/Rejected/Other headers). "Filter" (default)
-                  keeps the month-scoped view, defaulting to the current
-                  month — mirrors the Permission Portal exactly. */}
-              <div className="space-y-2">
-                <Label>View</Label>
-                <div role="tablist" aria-label="Show all records or filter by month/status" className="inline-flex gap-1 rounded-lg border border-border bg-muted/40 p-1">
-                  <TabButton active={empViewMode === "all"} onClick={() => setEmpViewMode("all")} label="All" controls={ownerPanelId} />
-                  <TabButton active={empViewMode === "filter"} onClick={() => setEmpViewMode("filter")} label="Filter" controls={ownerPanelId} />
-                </div>
+                <RangeFilter
+                  showAll={empViewMode === "all"}
+                  onShowAll={() => setEmpViewMode("all")}
+                  period={empPeriod}
+                  onPeriodChange={(p) => { setEmpPeriod(p); setEmpViewMode("filter"); }}
+                  month={empMonth}
+                  onMonthChange={setEmpMonth}
+                  year={empYear}
+                  onYearChange={setEmpYear}
+                />
               </div>
-
-              {empViewMode === "filter" && (
-                <div className="w-full max-w-[180px] space-y-2">
-                  <Label htmlFor="owner-month-select">Month</Label>
-                  <Input id="owner-month-select" type="month" value={empMonth} onChange={(e) => setEmpMonth(e.target.value)} className="h-9" />
-                </div>
+              {selectedEmployee && (
+                <StatusTabs
+              label="Status"
+              value={empHistoryTab}
+              onChange={setEmpHistoryTab}
+              options={[
+                { value: "all", label: "All", count: sortedEmpLeaves.length },
+                { value: "pending", label: "Pending", count: empPendingCount },
+                { value: "approved", label: "Approved", count: empApprovedTabCount },
+                { value: "rejected", label: "Rejected", count: empRejectedTabCount },
+              ]}
+            />
               )}
             </div>
-
             {!selectedEmployee ? (
               <EmptyState icon={CalendarCheck2} message="Select an employee above to view their leave history." />
             ) : empLoading ? (
@@ -2477,6 +2544,8 @@ const OwnerView = () => {
               <EmptyState message={`No leave records found for ${selectedEmployee}.`} />
             ) : (
               <div className="space-y-4">
+                {view.detail ? (
+                  <div className="space-y-4">
                 {/* Summary banner */}
                 <div
                   role="status"
@@ -2553,56 +2622,69 @@ const OwnerView = () => {
 
                 {empViewMode === "filter" && (
                   <>
-                    {/* Approved / Rejected / Pending counts for the selected month */}
+                    {/* Approved / Rejected / Pending counts for the selected month or year */}
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Approved Request</p>
-                        <p className="text-lg font-bold text-green-600 dark:text-green-400">{empMonthLoading ? "…" : empMonthCounts?.approved ?? 0}</p>
+                        <p className="text-lg font-bold text-green-600 dark:text-green-400">{periodLoading ? "…" : periodCounts?.approved ?? 0}</p>
                       </div>
                       <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Rejected Request</p>
-                        <p className="text-lg font-bold text-red-600 dark:text-red-400">{empMonthLoading ? "…" : empMonthCounts?.rejected ?? 0}</p>
+                        <p className="text-lg font-bold text-red-600 dark:text-red-400">{periodLoading ? "…" : periodCounts?.rejected ?? 0}</p>
                       </div>
                       <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Pending Request</p>
-                        <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{empMonthLoading ? "…" : empMonthCounts?.pending ?? 0}</p>
+                        <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{periodLoading ? "…" : periodCounts?.pending ?? 0}</p>
                       </div>
                       <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Approved days</p>
-                        <p className="text-lg font-bold text-foreground">{empMonthLoading ? "…" : empMonthCounts?.approvedDays ?? 0}</p>
+                        <p className="text-lg font-bold text-foreground">{periodLoading ? "…" : periodCounts?.approvedDays ?? 0}</p>
                       </div>
                     </div>
                   </>
                 )}
-
-                {/* Pending / All / Approved / Rejected segmented status toggle
-                    for this employee — the exact same TabButton row/state
-                    (empHistoryTab) drives filtering in both "All" and
-                    "Filter" view modes, so clicking Approved/Rejected/
-                    Pending/All actually filters the list below in place —
-                    matching the Permission Portal's owner Employee History
-                    tab exactly. */}
-                <div role="tablist" aria-label="Filter this employee's leave records" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 sm:inline-flex sm:w-full sm:flex-wrap">
-                  <TabButton active={empHistoryTab === "pending"} onClick={() => setEmpHistoryTab("pending")} icon={CalendarClock} label="Pending" count={empPendingCount} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "all"} onClick={() => setEmpHistoryTab("all")} icon={CalendarRange} label="All" count={sortedEmpLeaves.length} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "approved"} onClick={() => setEmpHistoryTab("approved")} icon={CalendarCheck2} label="Approved" count={empApprovedTabCount} controls={ownerPanelId} />
-                  <TabButton active={empHistoryTab === "rejected"} onClick={() => setEmpHistoryTab("rejected")} icon={CalendarX2} label="Rejected" count={empRejectedTabCount} controls={ownerPanelId} />
+                  </div>
+                ) : (
+                  <>
+                <UsageMeter
+                  key={selectedEmployee}
+                  title={`Leave used in ${currentYear}`}
+                  value={`${formatDays(empTakenDays)} / ${empLeaveLimit} days`}
+                  used={empTakenDays}
+                  limit={empLeaveLimit}
+                  tone={empIsOver ? "over" : empRemaining <= 5 ? "warn" : "ok"}
+                  status={empIsOver ? `${formatDays(Math.abs(empRemaining))} d over limit` : `${formatDays(empRemaining)} d left`}
+                  note={
+                    empViewMode === "filter"
+                      ? `${periodLoading ? "…" : formatDays(periodCounts?.approvedDays ?? 0)} approved days in ${empKey}`
+                      : undefined
+                  }
+                />
+                  </>
+                )}
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <ExcelActions
+                    {...leaveSheet(filteredEmpLeaves)}
+                    fileName={`Leave - ${selectedEmployee} - ${empViewMode === "all" ? "All records" : empKey}`}
+                  />
+                  <RecordsSwitch mode={recordsMode} onChange={setRecordsMode} />
                 </div>
-
                 {/* Leave cards — filtered by the segmented toggle above,
                     scoped to the month in "Filter" mode or to every record
                     in "All" mode. */}
                 {filteredEmpLeaves.length === 0 ? (
                   <EmptyState
                     message={`No ${empHistoryTab === "all" ? "" : empHistoryTab + " "}leave records found for ${selectedEmployee}${
-                      empViewMode === "filter" ? ` in ${empMonth}` : ""
+                      empViewMode === "filter" ? ` in ${empKey}` : ""
                     }.`}
                   />
                 ) : (
-                  <div className="space-y-3">
-                    {filteredEmpLeaves.map((l, index) => (
-                      <LeaveCard
-                        key={l.id}
+                  <Records
+                    mode={recordsMode}
+                    items={filteredEmpLeaves}
+                    row={leaveRow}
+                    card={(l, index) => (
+                      <LeaveCard key={l.id}
                         leave={l}
                         index={index}
                         showTiming
@@ -2610,8 +2692,8 @@ const OwnerView = () => {
                         onReject={(leave) => setRejectTarget(leave)}
                         actingId={actingId}
                       />
-                    ))}
-                  </div>
+                    )}
+                  />
                 )}
               </div>
             )}
@@ -2658,9 +2740,10 @@ const usePageHeaderDescription = (fullText: string): string => {
   return isSmallScreen ? "" : fullText;
 };
 
-const LeavePortal = () => {
+const LeavePortal = ({ embedded = false }: { embedded?: boolean }) => {
   const { role } = useAuth();
   const { markModuleRead } = useNotifications();
+  const [reviewSignal, setReviewSignal] = useState(0);
   useEffect(() => {
     markModuleRead("leave");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2673,13 +2756,23 @@ const LeavePortal = () => {
 
   return (
     <>
-      <PageHeader
-        title="Leave Portal"
-        description={description}
-        // Everyone (employees, leads and the owner) gets the "On leave today" pop-up button
-        actions={<OnLeaveTodayPopup />}
-      />
-      <div className="pfx-root">{role === "OWNER" ? <OwnerView /> : <EmployeeView />}</div>
+      {/* Same look as PageHeader, but the buttons can wrap below the title on phones */}
+      <div className={`flex flex-wrap items-center gap-3 ${embedded ? "mb-3 justify-end" : "mb-6 justify-between"}`}>
+        {!embedded && (
+<div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Leave Portal</h1>
+          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        </div>
+)}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Renders nothing for everyone except the calendar owner */}
+          <LeaveCalendarButton onReview={() => setReviewSignal((n) => n + 1)} />
+          {/* Everyone, including the owner, gets these two */}
+          <HolidayHover />
+          <OnLeaveTodayPopup />
+        </div>
+      </div>
+      <div className="pfx-root">{role === "OWNER" ? <OwnerView reviewSignal={reviewSignal} /> : <EmployeeView />}</div>
     </>
   );
 };

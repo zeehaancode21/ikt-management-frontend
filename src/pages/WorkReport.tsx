@@ -4,7 +4,7 @@ import {
   useEffect,
   useState,
   useCallback,
-  useMemo,
+  useMemo, useDeferredValue,
   useRef,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -76,7 +76,6 @@ import {
   ChevronRight,
   ArrowLeft,
   TrendingUp,
-  BarChart3,
   Users,
   Search,
   Download,
@@ -1810,14 +1809,16 @@ const DateDetailModal = ({
   date,
   entries,
   onDeleteEntry,
-  deletingId,
+  deletingId = null,
+  employeeName,
 }: {
   open: boolean;
   onClose: () => void;
   date: string;
   entries: Report[];
-  onDeleteEntry: (id: string | number) => void;
-  deletingId: string | number | null;
+  onDeleteEntry?: (id: string | number) => void; // omitted = read-only (owner)
+  deletingId?: string | number | null;
+  employeeName?: string;
 }) => {
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -1879,7 +1880,7 @@ const DateDetailModal = ({
                 Work Report Details
               </p>
               <h3 id="detail-modal-title" className="text-base sm:text-lg font-bold truncate">
-                {date ? fmt(date) : ""}
+                {employeeName ? `${employeeName} · ` : ""}{date ? fmt(date) : ""}
               </h3>
             </div>
             <button
@@ -1933,7 +1934,7 @@ const DateDetailModal = ({
                   <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1 rounded-full border border-indigo-100 dark:border-indigo-900">
                     {r.time}h
                   </span>
-                  {isWithinDeleteWindow(r.createdAt) && (
+                  {onDeleteEntry && isWithinDeleteWindow(r.createdAt) && (
                     <button
                       type="button"
                       onClick={() => onDeleteEntry(r.id)}
@@ -3708,9 +3709,10 @@ const OwnerView = () => {
   // ── New: search, view mode, sorting, collapsible filters ──
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"date" | "employee">("date");
-  const [sortField, setSortField] = useState<"date" | "employee" | "time">("date");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  const [filtersCollapsed, setFiltersCollapsed] = useState(true);
+  const [daysShown, setDaysShown] = useState(7); // older days load on demand
+  // The employee + day whose "View" button was clicked.
+  const [viewDay, setViewDay] = useState<{ dateKey: string; employee: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -3774,28 +3776,45 @@ const OwnerView = () => {
   const isClientFilterActive = filterClient !== "all";
   const isProjectFilterActive = filterProject !== "all";
 
-  const uniqueDates = [
+  const uniqueDates = useMemo(
+    () => [
     ...new Set(reports.map((r) => toDateKey(r.date))),
-  ].sort((a, b) => a.localeCompare(b));
+  ].sort((a, b) => a.localeCompare(b)),
+    [reports]
+  );
 
-  const uniqueEmployees = [
+  const uniqueEmployees = useMemo(
+    () => [
     ...new Set(reports.map((r) => r.employeeName).filter(Boolean)),
-  ].sort() as string[];
+  ].sort() as string[],
+    [reports]
+  );
 
-  const uniqueClients = [
+  const uniqueClients = useMemo(
+    () => [
     ...new Set(reports.map((r) => r.client).filter(Boolean)),
-  ].sort() as string[];
+  ].sort() as string[],
+    [reports]
+  );
 
-  const projectsByYear: ProjectYearGroup[] = groupProjectsByYear(
+  const projectsByYear: ProjectYearGroup[] = useMemo(
+    () => groupProjectsByYear(
     reports
       .filter((r) => (filterClient === "all" || r.client === filterClient) && r.project)
       .map((r) => ({
         year: r.date ? String(new Date(r.date).getFullYear()) : "Unassigned",
         projectName: r.project,
       }))
+  ),
+    [reports, filterClient]
   );
 
-  const filtered = reports.filter((r) => {
+  // Typing stays smooth: the list catches up a moment after the keystroke.
+  const deferredQuery = useDeferredValue(searchQuery);
+
+  const filtered = useMemo(() => {
+    const query = deferredQuery.trim().toLowerCase();
+    return reports.filter((r) => {
     const dateMatch =
       dateFilterMode === "single"
         ? filterDate === "all" || toDateKey(r.date) === filterDate
@@ -3804,7 +3823,6 @@ const OwnerView = () => {
     const empMatch = filterEmployee === "all" || r.employeeName === filterEmployee;
     const clientMatch = filterClient === "all" || r.client === filterClient;
     const projectMatch = filterProject === "all" || r.project === filterProject;
-    const query = searchQuery.trim().toLowerCase();
     const searchMatch =
       !query ||
       [r.employeeName, r.client, r.project, r.description].some((f) =>
@@ -3812,6 +3830,7 @@ const OwnerView = () => {
       );
     return dateMatch && empMatch && clientMatch && projectMatch && searchMatch;
   });
+  }, [reports, dateFilterMode, filterDate, filterDateFrom, filterDateTo, filterEmployee, filterClient, filterProject, deferredQuery]);
 
   const hasFilter =
     (dateFilterMode === "single" && filterDate !== "all") ||
@@ -3821,56 +3840,69 @@ const OwnerView = () => {
     filterProject !== "all" ||
     searchQuery.trim() !== "";
 
-  type OwnerRowItem =
-    | { type: "record"; record: Report }
-    | { type: "weekend-empty"; dateKeys: string[] }
-    | { type: "divider" };
+  // One row = one employee on one day, however many entries they added.
+  type DayGroup = { dateKey: string; employee: string; entries: Report[]; totalTime: number };
 
-  const filteredByDate = filtered.reduce<Record<string, Report[]>>((acc, r) => {
-    const k = toDateKey(r.date);
-    if (!acc[k]) acc[k] = [];
-    acc[k].push(r);
-    return acc;
-  }, {});
-  const filteredDateKeys = Object.keys(filteredByDate).sort((a, b) => a.localeCompare(b));
+  // Grouped once, and again only when the filtered list changes.
+  const { dayGroups, groupsByDate, dateKeys } = useMemo(() => {
+    const groupByDayAndEmployee = (list: Report[]): DayGroup[] => {
+      const map = new Map<string, DayGroup>();
+      list.forEach((r) => {
+        const dateKey = toDateKey(r.date);
+        const employee = r.employeeName || "Unassigned";
+        const key = `${dateKey}|${employee}`;
+        if (!map.has(key)) map.set(key, { dateKey, employee, entries: [], totalTime: 0 });
+        const g = map.get(key)!;
+        g.entries.push(r);
+        g.totalTime += r.time || 0;
+      });
+      return Array.from(map.values()).sort(
+        (a, b) => b.dateKey.localeCompare(a.dateKey) || a.employee.localeCompare(b.employee)
+      );
+    };
 
-  const ownerRowItems: OwnerRowItem[] =
-    filteredDateKeys.length === 0
-      ? []
-      : buildDescendingDateSegments(
-          filteredDateKeys[0],
-          filteredDateKeys[filteredDateKeys.length - 1],
-          (dk) => Boolean(filteredByDate[dk])
-        ).flatMap((seg): OwnerRowItem[] => {
-          if (seg.type === "date") {
-            return filteredByDate[seg.dateKey].map((record) => ({ type: "record", record }));
-          }
-          return [seg];
-        });
+    const dayGroups = groupByDayAndEmployee(filtered);
+    const groupsByDate = dayGroups.reduce<Record<string, DayGroup[]>>((acc, g) => {
+      if (!acc[g.dateKey]) acc[g.dateKey] = [];
+      acc[g.dateKey].push(g);
+      return acc;
+    }, {});
+    const dateKeys = Object.keys(groupsByDate).sort((a, b) => b.localeCompare(a)); // newest first
+      return { dayGroups, groupsByDate, dateKeys };
+  }, [filtered]);
 
-  // Flat sort used whenever the owner sorts by a column other than the
-  // default (newest-first) date grouping, or reverses the date sort.
-  const sortedFilteredFlat = [...filtered].sort((a, b) => {
-    let cmp = 0;
-    if (sortField === "date") cmp = toDateKey(a.date).localeCompare(toDateKey(b.date));
-    else if (sortField === "employee") cmp = (a.employeeName || "").localeCompare(b.employeeName || "");
-    else if (sortField === "time") cmp = (a.time || 0) - (b.time || 0);
-    return sortDirection === "asc" ? cmp : -cmp;
-  });
-
-  const useDateGrouping = sortField === "date";
-  const displayRowItems: OwnerRowItem[] = useDateGrouping
-    ? (sortDirection === "desc" ? ownerRowItems : [...ownerRowItems].reverse())
-    : sortedFilteredFlat.map((record) => ({ type: "record" as const, record }));
-
-  const handleSort = (field: "date" | "employee" | "time") => {
-    if (sortField === field) {
-      setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortField(field);
-      setSortDirection("desc");
-    }
+  // One-tap date buttons.
+  const keyOf = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const daysAgo = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d;
   };
+  const now = new Date();
+  const todayKey = keyOf(now);
+  const quickRanges = [
+    { label: "All", from: "", to: "" },
+    { label: "Today", from: todayKey, to: todayKey },
+    { label: "Yesterday", from: keyOf(daysAgo(1)), to: keyOf(daysAgo(1)) },
+    { label: "This week", from: keyOf(daysAgo((now.getDay() + 6) % 7)), to: todayKey }, // from Monday
+    { label: "This month", from: keyOf(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayKey },
+  ];
+  const applyQuickRange = (from: string, to: string) => {
+    setDateFilterMode(from ? "range" : "single");
+    setFilterDate("all");
+    setFilterDateFrom(from);
+    setFilterDateTo(to);
+    setDaysShown(7);
+  };
+  const isQuickActive = (from: string, to: string) =>
+    from
+      ? dateFilterMode === "range" && filterDateFrom === from && filterDateTo === to
+      : !isDateFilterActive;
+
+  const viewEntries = viewDay
+    ? dayGroups.find((g) => g.dateKey === viewDay.dateKey && g.employee === viewDay.employee)?.entries ?? []
+    : [];
 
   // Per-employee rollup for the "By employee" view — respects active filters.
   const employeeSummaries = useMemo(() => {
@@ -3904,7 +3936,11 @@ const OwnerView = () => {
   const exportToCSV = () => {
     const headers = ["Date", "Employee", "Client", "Project", "Type", "Time (h)", "Description"];
     const escape = (val: string | number) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-    const rows = sortedFilteredFlat.map((r) => [
+    // Sorted only when you press Export, not on every screen update.
+    const sorted = [...filtered].sort(
+      (a, b) => toDateKey(b.date).localeCompare(toDateKey(a.date)) || (a.employeeName || "").localeCompare(b.employeeName || "")
+    );
+    const rows = sorted.map((r) => [
       fmt(r.date),
       r.employeeName || "",
       r.client || "",
@@ -3945,109 +3981,9 @@ const OwnerView = () => {
   const totalFilteredHours = filtered.reduce((sum, r) => sum + (r.time || 0), 0);
   const uniqueFilteredEmployees = new Set(filtered.map((r) => r.employeeName)).size;
 
-  const totalEmployees = uniqueEmployees.length;
-  const totalClients = uniqueClients.length;
-  const avgHoursPerReport = reports.length > 0 ? (reports.reduce((s, r) => s + (r.time || 0), 0) / reports.length) : 0;
-
-  const SortIcon = ({ field }: { field: "date" | "employee" | "time" }) => {
-    if (sortField !== field) return <ArrowUpDown className="h-3 w-3 opacity-30" aria-hidden="true" />;
-    return sortDirection === "asc" ? (
-      <ArrowUp className="h-3 w-3" aria-hidden="true" />
-    ) : (
-      <ArrowDown className="h-3 w-3" aria-hidden="true" />
-    );
-  };
 
   return (
     <div data-work-report-root="" className="space-y-3">
-      {/* Stats Overview - Professional Cards */}
-      {!loading && !error && reports.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 animate-fade-in-up mb-4">
-          {[
-            {
-              label: "Reports",
-              value: reports.length,
-              suffix: "",
-              sub: "Total entries",
-              icon: FileText,
-              gradient: "from-indigo-500 to-purple-600",
-              shadow: "shadow-indigo-500/20",
-            },
-            {
-              label: "Employees",
-              value: totalEmployees,
-              suffix: "",
-              sub: "Team members",
-              icon: Users,
-              gradient: "from-emerald-500 to-teal-600",
-              shadow: "shadow-emerald-500/20",
-            },
-            {
-              label: "Clients",
-              value: totalClients,
-              suffix: "",
-              sub: "Active clients",
-              icon: Briefcase,
-              gradient: "from-amber-500 to-orange-600",
-              shadow: "shadow-amber-500/20",
-            },
-            {
-              label: "Avg Hours",
-              value: avgHoursPerReport.toFixed(1),
-              suffix: "h",
-              sub: "Per report avg",
-              icon: Clock,
-              gradient: "from-rose-500 to-pink-600",
-              shadow: "shadow-rose-500/20",
-            },
-            {
-              label: "Total Hours",
-              value: reports.reduce((s, r) => s + (r.time || 0), 0).toFixed(1),
-              suffix: "h",
-              sub: "Total tracked",
-              icon: TrendingUp,
-              gradient: "from-cyan-500 to-blue-600",
-              shadow: "shadow-cyan-500/20",
-            },
-          ].map(({ label, value, suffix, sub, icon: Icon, gradient, shadow }) => (
-            <div
-              key={label}
-              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-700/60 p-3 sm:p-4 shadow-sm hover:shadow-md transition-shadow duration-200 overflow-hidden"
-            >
-              {/* Icon + label share a row, both individually truncatable */}
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div
-                  className={`h-6 w-6 sm:h-7 sm:w-7 rounded-md bg-gradient-to-br ${gradient} flex items-center justify-center shadow-sm ${shadow} flex-shrink-0`}
-                >
-                  <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-white" aria-hidden="true" />
-                </div>
-                <p className="text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate min-w-0">
-                  {label}
-                </p>
-              </div>
-
-              {/* Value gets the full card width on its own line, so it never
-                  competes with — or renders under — the icon badge above. */}
-              <p
-                className="mt-2 text-lg sm:text-2xl font-bold text-slate-800 dark:text-slate-100 leading-none whitespace-nowrap overflow-hidden text-ellipsis"
-                title={`${value}${suffix || ""}`}
-              >
-                {value}
-                {suffix && (
-                  <span className="text-xs sm:text-base font-medium text-slate-400 ml-0.5">
-                    {suffix}
-                  </span>
-                )}
-              </p>
-
-              <p className="mt-1.5 text-[10px] text-slate-400 dark:text-slate-500 truncate">
-                {sub}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-
       <section className="glass-effect rounded-xl p-3 sm:p-4 shadow-xl shadow-indigo-500/5 border border-slate-200/50 dark:border-slate-700/50 card-hover">
         {/* Warning for missing dates */}
         {missingDatesCount > 0 && (
@@ -4061,16 +3997,18 @@ const OwnerView = () => {
           </div>
         )}
 
-        {/* Header */}
-        <div className="flex flex-wrap items-center gap-2 mb-3 animate-fade-in-up">
-          <div className="p-1.5 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 shadow-lg shadow-indigo-500/20">
-            <BarChart3 className="h-4 w-4 text-white" aria-hidden="true" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold gradient-text leading-tight">Team Performance</h3>
-          </div>
-          {!loading && !error && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* Filter Bar */}
+        {!loading && !error && reports.length > 0 && (
+          <div className="mb-3 px-3 py-2 glass-effect rounded-lg border border-slate-200/50 dark:border-slate-700/50 animate-fade-in-up">
+            <div className={`flex items-center gap-1.5 ${filtersCollapsed ? "" : "mb-2.5"}`}>
+              <Filter className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Filters &amp; export</span>
+              {hasFilter && (
+                <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-100 dark:bg-indigo-950/50 rounded-full px-1.5 py-0.5">
+                  active
+                </span>
+              )}
+              <div className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
               <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/30 dark:to-purple-950/30 border border-indigo-200 dark:border-indigo-800">
                 <div className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 animate-pulse" aria-hidden="true" />
                 <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
@@ -4086,8 +4024,40 @@ const OwnerView = () => {
                 </div>
               )}
             </div>
-          )}
-        </div>
+              <button
+                type="button"
+                onClick={() => setFiltersCollapsed((c) => !c)}
+                className="flex h-7 shrink-0 items-center gap-1 rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 shadow-sm transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 hover:shadow-md active:translate-y-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 motion-reduce:transition-none motion-reduce:transform-none"
+                aria-expanded={!filtersCollapsed}
+              >
+                {filtersCollapsed ? "Show" : "Hide"}
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${filtersCollapsed ? "" : "rotate-180"}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+
+            {!filtersCollapsed && (
+              <>
+        {/* Quick date buttons */}
+        {!loading && !error && reports.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label="Quick date filter">
+            {quickRanges.map((q) => (
+              <Button
+                key={q.label}
+                type="button"
+                size="sm"
+                variant={isQuickActive(q.from, q.to) ? "default" : "outline"}
+                aria-pressed={isQuickActive(q.from, q.to)}
+                className="h-8 px-3 text-xs rounded-full"
+                onClick={() => applyQuickRange(q.from, q.to)}
+              >
+                {q.label}
+              </Button>
+            ))}
+          </div>
+        )}
 
         {/* Search + view toggle + export */}
         {!loading && !error && reports.length > 0 && (
@@ -4156,33 +4126,6 @@ const OwnerView = () => {
           </div>
         )}
 
-        {/* Filter Bar */}
-        {!loading && !error && reports.length > 0 && (
-          <div className="mb-3 p-3 glass-effect rounded-lg border border-slate-200/50 dark:border-slate-700/50 animate-fade-in-up">
-            <div className="flex items-center gap-1.5 mb-2.5">
-              <Filter className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Filters</span>
-              {hasFilter && (
-                <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-100 dark:bg-indigo-950/50 rounded-full px-1.5 py-0.5">
-                  active
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setFiltersCollapsed((c) => !c)}
-                className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                aria-expanded={!filtersCollapsed}
-              >
-                {filtersCollapsed ? "Show" : "Hide"}
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform duration-200 ${filtersCollapsed ? "" : "rotate-180"}`}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-
-            {!filtersCollapsed && (
-              <>
                 <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                   {/* Date Filter */}
                   <div className="flex flex-col gap-1.5 bg-white dark:bg-slate-900 rounded-lg px-2.5 py-2 border border-slate-200 dark:border-slate-700">
@@ -4523,137 +4466,65 @@ const OwnerView = () => {
             </Table>
           </div>
         ) : (
-          <div data-work-report-table="" className="rounded-lg border border-slate-200/50 dark:border-slate-700/50 custom-scrollbar max-h-[70vh] overflow-auto">
-            <Table className="min-w-[1080px] w-full border-separate" style={{ borderSpacing: 0 }}>
-              <TableHeader>
-                <TableRow className="bg-gradient-to-r from-indigo-100 to-purple-100 dark:from-indigo-950/60 dark:to-purple-950/60">
-                  <TableHead className="min-w-[120px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-1">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("date")}
-                      className="flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                    >
-                      Date <SortIcon field="date" />
-                    </button>
-                  </TableHead>
-                  <TableHead className="min-w-[140px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-1">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("employee")}
-                      className="flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                    >
-                      Employee <SortIcon field="employee" />
-                    </button>
-                  </TableHead>
-                  <TableHead className="min-w-[130px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-4">Client</TableHead>
-                  <TableHead className="min-w-[150px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-4">Project</TableHead>
-                  <TableHead className="min-w-[130px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-4">Type</TableHead>
-                  <TableHead className="min-w-[90px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("time")}
-                      className="flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                    >
-                      Time <SortIcon field="time" />
-                    </button>
-                  </TableHead>
-                  <TableHead className="min-w-[320px] text-[11px] font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider py-3 px-4">Description</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {displayRowItems.map((item, index) => {
-                  if (item.type === "divider") {
-                    return (
-                      <TableRow key={`divider-${index}`} className="weekend-divider-row">
-                        <TableCell colSpan={7} className="py-0 px-4">
-                          <div className="weekend-divider-line" />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  }
+          <div data-work-report-table="" className="space-y-3">
+            {dateKeys.slice(0, daysShown).map((dateKey) => {
+              const groups = groupsByDate[dateKey];
+              const dayHours = groups.reduce((sum, g) => sum + g.totalTime, 0);
+              return (
+                <div key={dateKey} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 220px" }} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-indigo-50 dark:bg-indigo-950/40">
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      {fmt(dateKey)}
+                      {isWeekend(dateKey) && <span className="weekend-badge ml-2">{weekendLabel(dateKey)}</span>}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {groups.length} {groups.length === 1 ? "employee" : "employees"} · {dayHours.toFixed(1)}h
+                    </p>
+                  </div>
 
-                  if (item.type === "weekend-empty") {
-                    const [first, second] = item.dateKeys;
-                    const label = second
-                      ? `Weekend · ${fmt(second)} – ${fmt(first)} · no records`
-                      : `Weekend · ${fmt(first)} · no records`;
-                    return (
-                      <TableRow key={`weekend-empty-${first}`} className="weekend-divider-row">
-                        <TableCell colSpan={7} className="py-0 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="weekend-divider-line flex-1" />
-                            <span className="weekend-badge whitespace-nowrap">
-                              <span className="weekend-dot" />
-                              {label}
-                            </span>
-                            <div className="weekend-divider-line flex-1" />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  }
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {groups.map((g) => (
+                      <li key={g.employee} className="flex flex-col sm:flex-row sm:items-start gap-2 px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-2 sm:w-44 sm:flex-shrink-0">
+                          <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{g.employee}</span>
+                          <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 sm:ml-auto">{g.totalTime.toFixed(1)}h</span>
+                        </div>
 
-                  const r = item.record;
-                  const weekend = isWeekend(r.date);
-                  return (
-                    <TableRow
-                      key={r.id}
-                      className={`entry-row owner-row-zebra table-row-animate ${weekend ? "weekend-row" : ""}`}
-                      style={{ animationDelay: `${index * 0.02}s` }}
-                    >
-                      <TableCell className="text-xs whitespace-nowrap font-semibold text-slate-700 dark:text-slate-300 py-3 px-1 align-middle">
-                        {fmt(r.date)}
-                        {!r.date && <span className="ml-1 text-[10px] text-amber-500">(auto)</span>}
-                        {weekend && (
-                          <span className="weekend-badge">
-                            <span className="weekend-dot" />
-                            {weekendLabel(r.date)}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className="text-xs font-semibold py-3 px-4 align-middle max-w-[180px] truncate"
-                        title={r.employeeName || undefined}
-                      >
-                        <span className="text-slate-800 dark:text-slate-100 font-semibold">
-                          {r.employeeName || "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell
-                        className="text-xs font-medium text-slate-700 dark:text-slate-300 py-3 px-4 align-middle max-w-[170px] truncate"
-                        title={r.client || undefined}
-                      >
-                        {r.client || "—"}
-                      </TableCell>
-                      <TableCell
-                        className="text-xs font-medium text-slate-700 dark:text-slate-300 py-3 px-4 align-middle max-w-[200px] truncate"
-                        title={r.project || undefined}
-                      >
-                        {r.project || "—"}
-                      </TableCell>
-                      <TableCell className="py-3 px-4 align-middle whitespace-nowrap">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap ${WORK_TYPE_COLORS[r.workType as WorkType] ?? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                            }`}
+                        <div className="flex-1 min-w-0 space-y-1">
+                          {g.entries.map((r) => (
+                            <p key={r.id} className="text-xs leading-relaxed text-slate-600 dark:text-slate-300 break-words line-clamp-2">
+                              <span className={`inline-flex rounded-full px-2 py-0.5 mr-1.5 text-[10px] font-semibold ${WORK_TYPE_COLORS[r.workType as WorkType] ?? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"}`}>
+                                {WORK_TYPE_LABELS[r.workType as WorkType] || r.workType || "—"}
+                              </span>
+                              <span className="font-semibold">{[r.client, r.project].filter(Boolean).join(" · ") || "—"}</span>
+                              {" "}({r.time}h) {r.description}
+                            </p>
+                          ))}
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] gap-1 self-start flex-shrink-0"
+                          onClick={() => setViewDay({ dateKey, employee: g.employee })}
+                          aria-label={`View work of ${g.employee} on ${fmt(dateKey)}`}
                         >
-                          {WORK_TYPE_LABELS[r.workType as WorkType] || r.workType || "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-xs font-bold py-3 px-4 align-middle whitespace-nowrap">
-                        <span className="inline-flex items-center text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-2.5 py-1 rounded-full font-bold">
-                          {r.time}h
-                        </span>
-                      </TableCell>
-                      <TableCell
-                        className="text-xs break-words leading-relaxed text-slate-600 dark:text-slate-300 py-3 px-4 align-middle"
-                      >
-                        {r.description || "—"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          View
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+
+            {dateKeys.length > daysShown && (
+              <Button type="button" variant="outline" className="w-full text-xs" onClick={() => setDaysShown((n) => n + 7)}>
+                Show older days ({dateKeys.length - daysShown} more)
+              </Button>
+            )}
           </div>
         )}
 
@@ -4682,6 +4553,14 @@ const OwnerView = () => {
           </div>
         )}
       </section>
+
+      <DateDetailModal
+        open={viewDay !== null}
+        onClose={() => setViewDay(null)}
+        date={viewDay?.dateKey ?? ""}
+        employeeName={viewDay?.employee}
+        entries={viewEntries}
+      />
     </div>
   );
 };
@@ -4689,12 +4568,12 @@ const OwnerView = () => {
 /* =========================================================
    MAIN PAGE
 ========================================================= */
-const WorkReport = () => {
+const WorkReport = ({ embedded = false }: { embedded?: boolean }) => {
   const { role } = useAuth();
 
   return (
     <>
-      <PageHeader title="Work Reports" />
+      {!embedded && <PageHeader title="Work Reports" />}
       {role === "OWNER" ? <OwnerView /> : <EmployeeView />}
     </>
   );

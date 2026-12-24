@@ -96,9 +96,6 @@ const putCache = (key: string, value: unknown) => {
   readCache.set(key, { at: Date.now(), value });
 };
 
-/** Call on logout / account switch so the next person never sees the previous person's cached data. */
-export const clearRfiReadCache = () => readCache.clear();
-
 const TTL_PROJECTS = 30_000;
 const TTL_EMPLOYEES = 5 * 60_000;
 const TTL_CONTACTS = 60_000;
@@ -535,16 +532,6 @@ export const getInboxEmail = (projectName: string, messageId: string) =>
     .get<{ success: boolean; data: RfiInboxMessage }>(
       `/api/project-status/${encodeURIComponent(projectName)}/rfis/inbox-email`,
       { params: { messageId } }
-    )
-    .then((r) => r.data.data);
-
-// "Search RFIs" with the Body switch on: ids of this project's RFIs that have the text inside their emails
-// (subject / body). Ids only, nothing is stored anywhere. The text needs at least 2 characters.
-export const searchRfiBodies = (projectName: string, q: string) =>
-  api
-    .get<{ success: boolean; data: number[] }>(
-      `/api/project-status/${encodeURIComponent(projectName)}/rfis/search-body`,
-      { params: { q } }
     )
     .then((r) => r.data.data);
 

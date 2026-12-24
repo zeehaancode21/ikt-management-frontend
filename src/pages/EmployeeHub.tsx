@@ -7,7 +7,8 @@
 // like one consistent piece of UI.
 import { useState } from "react";
 import type { CSSProperties } from "react";
-import { useSearchParams, Navigate } from "react-router-dom";
+import { useSearchParams, Navigate, useOutletContext } from "react-router-dom";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 
 import { useAuth } from "@/context/AuthContext";
@@ -50,6 +51,7 @@ const isHubTab = (v: string | null): v is HubTab =>
 
 export default function EmployeeHub() {
   const { role } = useAuth();
+  const subTabSlot = useOutletContext<HTMLDivElement | null>();
   const { counts } = useNotifications();
   const [params, setParams] = useSearchParams();
 
@@ -308,15 +310,17 @@ export default function EmployeeHub() {
             transition-duration: 0.001ms !important;
           }
         }
+
+        /* Single-line sub-tabs beside the Employee Hub / Dashboard tabs.
+           Scrolls sideways on small screens instead of wrapping. */
+        .st-row .eh-tabs { display: inline-flex; flex-wrap: nowrap; width: auto; padding: 5px; }
+        .st-row .eh-tab-btn { width: auto; flex: none; padding: 7px 11px; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+        .st-row .eh-tab-dot { display: none; }
+        .st-row .eh-tab-label { flex: none; overflow: visible; }
       `}</style>
 
       <div className="eh-root">
-        <div className="eh-page-header">
-          <div>
-            <h1 className="eh-page-title">Employee Hub</h1>
-            <p className="eh-page-sub">Work reports, leave, permission and weekend entries — all in one place</p>
-          </div>
-
+        {subTabSlot && createPortal(
           <div className="eh-tabs" role="tablist" aria-label="Employee Hub sections">
             {TABS.map((t) => {
               const badge = badgeFor(t.id);
@@ -358,8 +362,9 @@ export default function EmployeeHub() {
                 </motion.button>
               );
             })}
-          </div>
-        </div>
+          </div>,
+          subTabSlot
+        )}
 
         <AnimatePresence mode="wait">
           <motion.div
@@ -369,10 +374,10 @@ export default function EmployeeHub() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.25, ease: "easeInOut" }}
           >
-            {tab === "report" && <WorkReport />}
-            {tab === "leave" && <LeavePortal />}
-            {tab === "permission" && <PermissionPortal />}
-            {tab === "weekend" && <WeekendAttendanceDashboard />}
+            {tab === "report" && <WorkReport embedded />}
+            {tab === "leave" && <LeavePortal embedded />}
+            {tab === "permission" && <PermissionPortal embedded />}
+            {tab === "weekend" && <WeekendAttendanceDashboard embedded />}
           </motion.div>
         </AnimatePresence>
       </div>
